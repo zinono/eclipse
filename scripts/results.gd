@@ -76,27 +76,27 @@ func _draw() -> void:
 	tx(Game.bold, 90, 150, Game.fit(Game.bold, s.title, 64, 560), 64, INK)
 	tx(mid, 90, 200, Game.fit(mid, Game.diff_name(r.song, r.diff), 30, 560), 30, soft())
 	if r.mods != "":
-		tx(Game.bold, 90, 250, "%s   ×%s" % [r.mods, ("%.2f" % r.mult).replace(".", ",")], 30, INK)
+		tx(Game.bold, 90, 250, "%s   ×%s" % [r.mods, ("%.2f" % r.mult).replace(".", Game.dot())], 30, INK)
 	for i in 4:
-		pair(90, 560, 350 + i * 66, ["Parfait", "Super", "Bien", "Raté"][i], str(int(r.counts[i] * k)), false, 44)
+		pair(90, 560, 350 + i * 66, [Game.t("Parfait"), Game.t("Super"), Game.t("Bien"), Game.t("Raté")][i], str(int(r.counts[i] * k)), false, 44)
 	_side(true)
-	tx(Game.bold, 1830, 150, ("%.2f %%" % (r.acc * k)).replace(".", ","), 84, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
-	tx(Game.light, 1830, 200, "de précision", 30, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
-	pair(1340, 1830, 350, "Meilleur combo", str(r.combo), true, 44)
-	pair(1340, 1830, 416, "Tenues", "%d sur %d" % [r.holds[0], r.holds[0] + r.holds[1]], true, 44)
+	tx(Game.bold, 1830, 150, (Game.t("%.2f %%") % (r.acc * k)).replace(".", Game.dot()), 84, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+	tx(Game.light, 1830, 200, Game.t("de précision"), 30, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	pair(1340, 1830, 350, Game.t("Meilleur combo"), str(r.combo), true, 44)
+	pair(1340, 1830, 416, Game.t("Tenues"), Game.t("%d sur %d") % [r.holds[0], r.holds[0] + r.holds[1]], true, 44)
 	if r.guided:
-		pair(1340, 1830, 482, "Carte de", Game.fit(Game.bold, s.mapper if s.mapper != "" else "inconnu", 44, 330), true, 44)
+		pair(1340, 1830, 482, Game.t("Carte de"), Game.fit(Game.bold, s.mapper if s.mapper != "" else Game.t("inconnu"), 44, 330), true, 44)
 	else:
-		pair(1340, 1830, 482, "Côté Lune", "%d %%" % roundi(r.moon), true, 44)
+		pair(1340, 1830, 482, Game.t("Côté Lune"), Game.t("%d %%") % roundi(r.moon), true, 44)
 	draw_set_transform(Vector2.ZERO)
 	# le rang est gravé sur l'astre
 	if not r.dead:
 		var e := smoothstep(0.45, 0.8, a)
 		draw_string(Game.bold, Vector2(660, 392 - 24 * (1.0 - e)), r.rank, HORIZONTAL_ALIGNMENT_CENTER, 600, 230, fade(CHALK if phase_of() > 0.0 else INK, e))
 	both(Game.bold, Vector2(960, 752), Game.thousands(int(r.score * k)), 150)
-	var tag := "Démo, score non enregistré" if r.auto else ("Entraînement, score non enregistré" if r.practice else ("Éteint à %d %%" % int(r.progress * 100) if r.dead else ("Nouveau record" if record else "")))
+	var tag := Game.t("Démo, score non enregistré") if r.auto else (Game.t("Entraînement, score non enregistré") if r.practice else (Game.t("Éteint à %d %%") % int(r.progress * 100) if r.dead else (Game.t("Nouveau record") if record else "")))
 	if r.full:
-		tag += ", sans faute" if tag != "" else "Sans faute"
+		tag += Game.t(", sans faute") if tag != "" else Game.t("Sans faute")
 	both(Game.bold, Vector2(960, 806), tag, 34)
 	# écarts : la frontière est la frappe parfaite, tôt côté jour, tard côté nuit
 	var h := []
@@ -113,10 +113,10 @@ func _draw() -> void:
 			draw_rect(Rect2(x, 930 - v, 8, v), ray())
 		else:
 			draw_rect(Rect2(x - 8, 930 - v, 16, v), INK if i < 20 else ray())
-	tx(Game.bold, 530, 932, "tôt", 28, INK, HORIZONTAL_ALIGNMENT_RIGHT)
-	tx(Game.bold, 1390, 932, "tard", 28, CHALK)
-	var m := "Écart moyen %+d ms" % roundi(r.mean)
+	tx(Game.bold, 530, 932, Game.t("tôt"), 28, INK, HORIZONTAL_ALIGNMENT_RIGHT)
+	tx(Game.bold, 1390, 932, Game.t("tard"), 28, CHALK)
+	var m := Game.t("Écart moyen %+d ms") % roundi(r.mean)
 	if applied:
-		m = "Décalage %s : %+d ms" % ["de ce morceau" if r.guided else "général", Game.song_offsets.get(Game.songs[r.song].id, 0) if r.guided else Game.opt.offset]
+		m = Game.t("Décalage %s : %+d ms") % [Game.t("de ce morceau") if r.guided else Game.t("général"), Game.song_offsets.get(Game.songs[r.song].id, 0) if r.guided else Game.opt.offset]
 	both(Game.light, Vector2(960, 978), m, 28)
-	_foot([["R rejouer", _again]] + ([["C corriger le décalage", _fix]] if can_apply() else []), [["Entrée menu", _leave]])
+	_foot([[Game.t("R rejouer"), _again]] + ([[Game.t("C corriger le décalage"), _fix]] if can_apply() else []), [[Game.t("Entrée menu"), _leave]])

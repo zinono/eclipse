@@ -19,9 +19,10 @@ const MODS := [
 	["AT", "Démo", "le jeu joue seul, sans enregistrer de score", 1.0]]
 const EXCLUDES := {"EZ": ["HR"], "HR": ["EZ"], "HD": ["FI"], "FI": ["HD"], "NF": ["SD"], "SD": ["NF"]}
 const SORTS := ["Titre", "Récents", "Difficulté", "BPM", "Record"]
+const ANGLAIS := preload("res://scripts/anglais.gd")
 const BAREME := 3            # version du calcul des scores
 
-var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "hitset": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
+var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "lang": 0, "hitset": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
 var song_offsets := {}
 var practice := 0
 var scores := {}
@@ -35,7 +36,9 @@ func _ready() -> void:
 	bold = _font(700)
 	light = _font(400)
 	load_library()
-	if FileAccess.file_exists(SAVE):
+	if not FileAccess.file_exists(SAVE):
+		opt.lang = 0 if OS.get_locale_language() == "fr" else 1     # premier lancement : langue de Windows
+	else:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
 		if d is Dictionary:
 			for k in d.get("opt", {}):
@@ -175,12 +178,20 @@ func speed_plan() -> Array:
 	var p := pow(2.0, opt.pitch / 12.0)
 	return [r / p, p] if absf(r / p - 1.0) > 0.004 else [1.0, r]
 
+## Texte dans la langue choisie, à partir du français.
+func t(s: String) -> String:
+	return ANGLAIS.EN.get(s, s) if opt.lang == 1 else s
+
+## Virgule ou point décimal.
+func dot() -> String:
+	return "." if opt.lang == 1 else ","
+
 func pitch_text() -> String:
 	if opt.pitch == PITCH_LINKED:
-		return "Pitch : suit la vitesse"
+		return t("Pitch : suit la vitesse")
 	if opt.pitch == 0:
-		return "Pitch : d’origine"
-	return "Pitch : %+d demi-ton%s" % [opt.pitch, "s" if absi(opt.pitch) > 1 else ""]
+		return t("Pitch : d’origine")
+	return (t("Pitch : %+d demi-tons") if absi(opt.pitch) > 1 else t("Pitch : %+d demi-ton")) % opt.pitch
 
 func mods_text() -> String:
 	var o := []
@@ -189,7 +200,7 @@ func mods_text() -> String:
 	elif opt.rate == 75:
 		o.append("HT")
 	elif opt.rate != 100:
-		o.append(("%.2f" % (opt.rate / 100.0)).replace(".", ",") + "x")
+		o.append(("%.2f" % (opt.rate / 100.0)).replace(".", dot()) + "x")
 	for q in MODS:
 		if mod(q[0]) and q[0] != "AT":
 			o.append(q[0])
@@ -197,7 +208,7 @@ func mods_text() -> String:
 
 func key_label(i: int) -> String:
 	var c: int = opt.binds[i]
-	var n: String = {KEY_SPACE: "Espace", KEY_ENTER: "Entrée", KEY_LEFT: "←", KEY_RIGHT: "→", KEY_UP: "↑", KEY_DOWN: "↓", KEY_SHIFT: "Maj", KEY_CTRL: "Ctrl", KEY_BACKSPACE: "Retour", KEY_TAB: "Tab"}.get(c, "")
+	var n: String = {KEY_SPACE: t("Espace"), KEY_ENTER: t("Entrée"), KEY_LEFT: "←", KEY_RIGHT: "→", KEY_UP: "↑", KEY_DOWN: "↓", KEY_SHIFT: t("Maj"), KEY_CTRL: "Ctrl", KEY_BACKSPACE: t("Retour"), KEY_TAB: "Tab"}.get(c, "")
 	if n != "":
 		return n
 	var l := DisplayServer.keyboard_get_label_from_physical(c) if DisplayServer.get_name() != "headless" else c
@@ -218,7 +229,7 @@ func index_of(id: String) -> int:
 
 func diff_name(song: int, d: int) -> String:
 	var k: String = songs[song].order[d]
-	return DIFF_NAMES[DIFFS.find(k)] if k in DIFFS else k
+	return t(DIFF_NAMES[DIFFS.find(k)]) if k in DIFFS else k
 
 func stream_of(s: Dictionary) -> AudioStream:
 	var p := "user://morceaux/%s/%s" % [s.id, s.audio]
@@ -243,7 +254,7 @@ func fit(f: Font, s: String, size: int, w: float) -> String:
 	return s.strip_edges() + "…"
 
 func bpm_text(b: float) -> String:
-	return ("%.1f" % b).trim_suffix(".0").replace(".", ",")
+	return ("%.1f" % b).trim_suffix(".0").replace(".", dot())
 
 func _font(w: int) -> Font:
 	var f := SystemFont.new()
@@ -281,6 +292,6 @@ func thousands(n: int) -> String:
 	var o := ""
 	for i in s.length():
 		if i > 0 and (s.length() - i) % 3 == 0:
-			o += " "
+			o += "," if opt.lang == 1 else " "
 		o += s[i]
 	return o

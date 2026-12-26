@@ -24,7 +24,7 @@ func _work(paths: PackedStringArray) -> void:
 	var ids := []
 	var rep := []
 	for p in paths:
-		_tell("Lecture de " + p.get_file())
+		_tell(Game.t("Lecture de ") + p.get_file())
 		var r := import_path(p)
 		ids.append_array(r.ids)
 		rep.append_array(r.errors)
@@ -51,7 +51,7 @@ func import_path(p: String) -> Dictionary:
 	elif ext in ["osz", "qp", "zip", "smzip"]:
 		var z := ZIPReader.new()
 		if z.open(p) != OK:
-			return {"ids": [], "errors": [p.get_file() + " : archive illisible"]}
+			return {"ids": [], "errors": [p.get_file() + Game.t(" : archive illisible")]}
 		for f in z.get_files():
 			if f.get_extension().to_lower() in ["osu", "qua", "sm", "ssc", "mp3", "ogg", "wav", "jpg", "jpeg", "png"]:
 				files[f] = [z, f]     # lu seulement au moment voulu : les packs peuvent être énormes
@@ -60,7 +60,7 @@ func import_path(p: String) -> Dictionary:
 	elif ext in ["osu", "qua", "sm", "ssc"]:
 		_list(p.get_base_dir(), "", files, 2)
 	else:
-		return {"ids": [], "errors": [p.get_file() + " : format non pris en charge"]}
+		return {"ids": [], "errors": [p.get_file() + Game.t(" : format non pris en charge")]}
 	var maps := []
 	var other := 0
 	bad_tempo = 0
@@ -85,9 +85,9 @@ func import_path(p: String) -> Dictionary:
 				var r := _auto(f.get_file().get_basename(), f.get_extension().to_lower(), _bytes(files[f]), f.get_file())
 				ids.append_array(r.ids)
 				errors.append_array(r.errors)
-		return {"ids": ids, "errors": errors if not ids.is_empty() or not errors.is_empty() else [p.get_file() + " : rien à importer"]}
+		return {"ids": ids, "errors": errors if not ids.is_empty() or not errors.is_empty() else [p.get_file() + Game.t(" : rien à importer")]}
 	if maps.is_empty():
-		return {"ids": [], "errors": [p.get_file() + (" : tempo négatif, non pris en charge" if bad_tempo > 0 else " : aucune difficulté 4 touches")]}
+		return {"ids": [], "errors": [p.get_file() + (Game.t(" : tempo négatif, non pris en charge") if bad_tempo > 0 else Game.t(" : aucune difficulté 4 touches"))]}
 	# une entrée par fichier audio, qui regroupe ses difficultés
 	var groups := {}
 	for m in maps:
@@ -99,13 +99,13 @@ func import_path(p: String) -> Dictionary:
 		var g: Array = groups[k]
 		var af := _find(files, g[0].dir, g[0].audio)
 		if af == "":
-			errors.append(g[0].title + " : fichier audio introuvable")
+			errors.append(g[0].title + Game.t(" : fichier audio introuvable"))
 			continue
-		_tell("Mise en scène de " + g[0].title)
+		_tell(Game.t("Mise en scène de ") + g[0].title)
 		var bytes := _bytes(files[af])
 		var stream := decode(af.get_extension().to_lower(), bytes)
 		if stream == null:
-			errors.append(g[0].title + " : audio illisible")
+			errors.append(g[0].title + Game.t(" : audio illisible"))
 			continue
 		g.sort_custom(func(a, b): return a.notes.size() < b.notes.size())
 		var an = ANALYSE.new()
@@ -133,13 +133,13 @@ func import_path(p: String) -> Dictionary:
 func _auto(title: String, ext: String, bytes: PackedByteArray, src: String) -> Dictionary:
 	var stream := decode(ext, bytes)
 	if stream == null or stream.get_length() < 8.0:
-		return {"ids": [], "errors": [src + (" : audio illisible" if stream == null else " : morceau trop court")]}
-	_tell("Création de la carte de " + title)
+		return {"ids": [], "errors": [src + (Game.t(" : audio illisible") if stream == null else Game.t(" : morceau trop court"))]}
+	_tell(Game.t("Création de la carte de ") + title)
 	var an = ANALYSE.new()
 	an.run(stream)
 	var s: Dictionary = an.auto_song()
 	if s.charts.normal.soleil.size() < 12:
-		return {"ids": [], "errors": [src + " : pas assez de rythme détecté"]}
+		return {"ids": [], "errors": [src + Game.t(" : pas assez de rythme détecté")]}
 	s.kind = "auto"
 	title = title.replace("_", " ").strip_edges()
 	s.title = title
@@ -359,7 +359,7 @@ func parse_osu(txt: String) -> Array:
 		kiai.append([on, 99999.0])
 	var tu: String = kv.get("TitleUnicode", "")
 	var au: String = kv.get("ArtistUnicode", "")
-	return [{"title": tu if tu != "" else kv.get("Title", "Sans titre"), "artist": au if au != "" else kv.get("Artist", ""), "creator": kv.get("Creator", ""), "version": kv.get("Version", "4K"),
+	return [{"title": tu if tu != "" else kv.get("Title", Game.t("Sans titre")), "artist": au if au != "" else kv.get("Artist", ""), "creator": kv.get("Creator", ""), "version": kv.get("Version", "4K"),
 		"audio": kv.get("AudioFilename", ""), "art": art, "preview": float(kv.get("PreviewTime", "-1")) / 1000.0, "timing": timing, "kiai": kiai, "notes": notes}]
 
 # ------------------------------------------------------------ Quaver
@@ -401,7 +401,7 @@ func parse_qua(txt: String) -> Array:
 		var t := float(h.get("StartTime", "0")) / 1000.0
 		var e := float(h.get("EndTime", "0")) / 1000.0
 		notes.append([t, clampi(int(h.get("Lane", "1")) - 1, 0, 3), maxf(0.0, e - t) if e > 0.0 else 0.0])
-	return [{"title": kv.get("Title", "Sans titre"), "artist": kv.get("Artist", ""), "creator": kv.get("Creator", ""), "version": kv.get("DifficultyName", "4K"), "audio": kv.get("AudioFile", ""),
+	return [{"title": kv.get("Title", Game.t("Sans titre")), "artist": kv.get("Artist", ""), "creator": kv.get("Creator", ""), "version": kv.get("DifficultyName", "4K"), "audio": kv.get("AudioFile", ""),
 		"art": kv.get("BackgroundFile", ""), "preview": float(kv.get("SongPreviewTime", "-1")) / 1000.0, "timing": timing, "kiai": [], "notes": notes}]
 
 # ------------------------------------------------------------ StepMania / Etterna
@@ -549,6 +549,6 @@ func parse_sm(txt: String) -> Array:
 		var nm: String = ch.get("DIFFICULTY", "4K")
 		if ch.get("METER", "") != "":
 			nm += " " + ch.METER
-		out.append({"title": tt if tt != "" else "Sans titre", "artist": head.get("ARTIST", ""), "creator": head.get("CREDIT", "") if head.get("CREDIT", "") != "" else ch.get("CREDIT", ""), "version": nm,
+		out.append({"title": tt if tt != "" else Game.t("Sans titre"), "artist": head.get("ARTIST", ""), "creator": head.get("CREDIT", "") if head.get("CREDIT", "") != "" else ch.get("CREDIT", ""), "version": nm,
 			"audio": ch.get("MUSIC", head.get("MUSIC", "")), "art": head.get("BACKGROUND", ""), "preview": float(head.get("SAMPLESTART", "-1")), "timing": tl, "beats": bl, "kiai": [], "notes": notes})
 	return out

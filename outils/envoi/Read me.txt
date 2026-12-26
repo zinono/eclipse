@@ -1,0 +1,17 @@
+﻿ÉCLIPSE
+
+1. Extract the whole zip into a folder (don't run the game from inside the zip).
+2. Double-click Eclipse.exe. Keep Eclipse.pck next to it.
+
+If Windows shows "Windows protected your PC": the game isn't signed.
+Click "More info", then "Run anyway".
+
+Language: press L in the main menu, or use the last line of the settings (Tab).
+
+Keys: D F J K for the notes, Space at the forks, Enter for the Crown, Esc to pause.
+Everything can be changed in the settings (Tab). F11: full screen.
+Hold Backspace to restart, F3 and F4 change the note speed.
+You can drop osu!mania 4K, Quaver or StepMania maps, or any music file, into the window.
+
+The game updates itself: the new version downloads while you play
+and is installed when you close the game.

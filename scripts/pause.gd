@@ -48,15 +48,15 @@ func _draw() -> void:
 	tx(Game.bold, 90, 284, Game.fit(Game.bold, s.title, 43, 520), 43, INK)
 	tx(mid, 90, 332, Game.fit(mid, Game.diff_name(play.song_i, play.diff), 30, 520), 30, soft())
 	if Game.mods_text() != "":
-		tx(Game.bold, 90, 392, "%s   ×%s" % [Game.mods_text(), ("%.2f" % play.mod_mult).replace(".", ",")], 32, INK)
+		tx(Game.bold, 90, 392, "%s   ×%s" % [Game.mods_text(), ("%.2f" % play.mod_mult).replace(".", Game.dot())], 32, INK)
 	if Game.opt.rate != 100:
 		tx(mid, 90, 436, Game.pitch_text(), 26, soft())
 	_side(true)
 	var r: Dictionary = play.result()
-	for q in [[284, "Score", Game.thousands(play.score)], [346, "Précision", ("%.2f %%" % r.acc).replace(".", ",") if play.total_hits > 0 else "100 %"], [408, "Combo", str(play.combo)], [470, "Meilleur combo", str(play.max_combo)], [532, "Vie", "%d %%" % play.life]]:
+	for q in [[284, "Score", Game.thousands(play.score)], [346, Game.t("Précision"), (Game.t("%.2f %%") % r.acc).replace(".", Game.dot()) if play.total_hits > 0 else Game.t("100 %")], [408, "Combo", str(play.combo)], [470, Game.t("Meilleur combo"), str(play.max_combo)], [532, Game.t("Vie"), Game.t("%d %%") % play.life]]:
 		pair(1340, 1830, q[0], q[1], q[2], true, 38)
 	for i in 3:
 		var on: bool = i == play.pause_sel
-		both(Game.bold if on else Game.light, Vector2(960, 712 + i * 92), CHOICES[i], 76 if on else 48)
-	both(Game.light, Vector2(960, 972), "%s sur %s" % [_clock(maxf(0.0, play.t)), _clock(s.duration)], 28)
-	_foot([["F3 F4 vitesse des notes en jeu", Callable()], ["Retour arrière maintenu : recommencer", Callable()]], [["Entrée valider", play.pause_go], ["Échap reprendre", func(): play.resume_in = 1.2]])
+		both(Game.bold if on else Game.light, Vector2(960, 712 + i * 92), Game.t(CHOICES[i]), 76 if on else 48)
+	both(Game.light, Vector2(960, 972), Game.t("%s sur %s") % [_clock(maxf(0.0, play.t)), _clock(s.duration)], 28)
+	_foot([[Game.t("F3 F4 vitesse des notes en jeu"), Callable()], [Game.t("Retour arrière maintenu : recommencer"), Callable()]], [[Game.t("Entrée valider"), play.pause_go], [Game.t("Échap reprendre"), func(): play.resume_in = 1.2]])

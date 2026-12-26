@@ -222,6 +222,17 @@ func ui() -> void:
 		Game.submit(0, 1, rs)
 		check(Game.best(0, 1).score == 800 and Game.best(0, 1).ancien.score == 999999, "ancien record toujours gardé")
 		Game.opt.mods = []
+	# langue : L dans le menu, ligne des réglages, enregistrement
+	Game.opt.lang = 0
+	check(Game.t("Réglages") == "Réglages" and Game.dot() == "," and Game.thousands(1234) == "1 234", "français")
+	tap(m, KEY_L)
+	check(Game.opt.lang == 1 and Game.t("Réglages") == "Settings" and Game.dot() == "." and Game.thousands(1234) == "1,234", "anglais")
+	check(JSON.parse_string(FileAccess.get_file_as_string(Game.SAVE)).opt.lang == 1, "langue enregistrée")
+	m._open(1)
+	m.row = m.ROWS.size() - 1
+	tap(m, KEY_RIGHT)
+	check(Game.opt.lang == 0, "langue dans les réglages")
+	m._open(0)
 	for k in [KEY_M, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_ENTER]:
 		tap(m, k)
 	check(Game.opt.mods == ["HR"], "panneau mods : %s" % [Game.opt.mods])

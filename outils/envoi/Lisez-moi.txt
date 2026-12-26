@@ -6,6 +6,8 @@
 Si Windows affiche « Windows a protégé votre ordinateur » : le jeu n’est pas signé.
 Clique sur « Informations complémentaires » puis « Exécuter quand même ».
 
+Langue : touche L dans le menu, ou dernière ligne des réglages (Tab).
+
 Touches : D F J K pour les notes, Espace aux bifurcations, Entrée pour la Couronne, Échap pour la pause.
 Tout se change dans les réglages (Tab). F11 : plein écran.
 Maintiens Retour arrière pour recommencer, F3 et F4 pour la vitesse des notes.

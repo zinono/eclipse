@@ -102,10 +102,10 @@ func text() -> String:
 	match state:
 		"charge":
 			var n := http.get_body_size()
-			return "Mise à jour %s : %d %%" % [next, 100.0 * http.get_downloaded_bytes() / n if n > 0 else 0.0]
-		"prete": return "U redémarrer en version %s" % next
-		"moteur": return "U télécharger la version %s" % next
-		"protege": return "U télécharger la version %s" % next
+			return Game.t("Mise à jour %s : %d %%") % [next, 100.0 * http.get_downloaded_bytes() / n if n > 0 else 0.0]
+		"prete": return Game.t("U redémarrer en version %s") % next
+		"moteur": return Game.t("U télécharger la version %s") % next
+		"protege": return Game.t("U télécharger la version %s") % next
 	return ""
 
 func act() -> void:

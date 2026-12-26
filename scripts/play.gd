@@ -197,7 +197,7 @@ func _enter(i: int) -> void:
 	var q: Dictionary = song.sections[i]
 	var before: float = song.sections[i - 1].intensity if i > 0 else 0.0
 	if q.name != "":
-		_say(q.name)
+		_say(Game.t(q.name))
 	if simulated:
 		return
 	main.intensity_to = q.intensity
@@ -305,7 +305,7 @@ func tick(dt: float) -> void:
 		var had := clair
 		clair = clampf(clair - b / 40.0 if side == 1 else clair + b / 32.0, 0.0, 1.0)
 		if clair == 0.0 and had > 0.0:
-			_say("Lune éteinte, repasse au Soleil")
+			_say(Game.t("Lune éteinte, repasse au Soleil"))
 	clair_t = t
 	while bi + 1 < beats.size() and beats[bi + 1] <= t:
 		bi += 1
@@ -524,7 +524,7 @@ func _judge(j: int, n: Dictionary, d: float, rel := false) -> void:
 func _charge(v: float) -> void:
 	if gauge < 100.0 and gauge + v >= 100.0:
 		_sfx("pret")
-		_say("Couronne prête : " + Game.key_label(5))
+		_say(Game.t("Couronne prête : ") + Game.key_label(5))
 	gauge = minf(100.0, gauge + v)
 
 func press_gate() -> void:
@@ -541,9 +541,9 @@ func press_gate() -> void:
 			if sect_miss == 0 and combo >= 16:
 				score += int(3000 * mod_mult)
 				_charge(10.0)
-				_say("Transit parfait +" + Game.thousands(int(3000 * mod_mult)))
+				_say(Game.t("Transit parfait +") + Game.thousands(int(3000 * mod_mult)))
 			else:
-				_say("Côté Lune" if side == 1 else "Côté Soleil")
+				_say(Game.t("Côté Lune") if side == 1 else Game.t("Côté Soleil"))
 			sect_miss = 0
 			for l in 4:
 				_burst(l, 1.3)
@@ -562,7 +562,7 @@ func swap_start() -> void:
 	for s in seg_side.size():
 		seg_side[s] = side
 	_sfx("lune" if side == 1 else "soleil")
-	_say("Départ côté Lune" if side == 1 else "Départ côté Soleil")
+	_say(Game.t("Départ côté Lune") if side == 1 else Game.t("Départ côté Soleil"))
 	if not simulated:
 		main.phase_to = float(side)
 
@@ -571,7 +571,7 @@ func fire_crown() -> void:
 		gauge = 0.0
 		crown_until = t + CROWN_BEATS * spb
 		_sfx("couronne")
-		_say("COURONNE ×2")
+		_say(Game.t("COURONNE ×2"))
 		for l in 4:
 			_burst(l, 1.6)
 		if not simulated:
@@ -631,13 +631,13 @@ func _input(e: InputEvent) -> void:
 		return
 	if e.pressed and (k == KEY_F1 or k == KEY_F2):
 		Game.shift_song_offset(song.id, -5 if k == KEY_F1 else 5)
-		_say("Décalage de ce morceau : %+d ms" % Game.song_offsets.get(song.id, 0))
+		_say(Game.t("Décalage de ce morceau : %+d ms") % Game.song_offsets.get(song.id, 0))
 		return
 	if e.pressed and (k == KEY_F3 or k == KEY_F4):
 		Game.opt.speed = clampi(Game.opt.speed + (-1 if k == KEY_F3 else 1), 1, 12)
 		approach = (2.5 - Game.opt.speed * 0.16) * rate
 		Game.save()
-		_say("Vitesse des notes : %d" % Game.opt.speed)
+		_say(Game.t("Vitesse des notes : %d") % Game.opt.speed)
 		return
 	if auto or dead:
 		return
@@ -870,7 +870,7 @@ func _draw_gates() -> void:
 		grid(self, -2.0, 2.0, z + 0.028, z + 0.036, _a(c * 1.7, f), _a(c * 1.7, f), 12)
 		var s := 1.0 / (1.0 + persp * maxf(z, -0.1))
 		_text(self, Game.bold, proj(0, z) + Vector2(0, 9 * s), Game.key_label(4).to_upper(), int(34 * s) + 4, _a(Color(0.02, 0.03, 0.05), f))
-		_text(self, Game.bold, proj(0, z + 0.05) + Vector2(0, -14 * s), "LUNE ×%s" % ("%.1f" % moon_mult()).replace(".0", "").replace(".", ",") if to_moon else "RETOUR AU SOLEIL", int(30 * s) + 6, _a(c, f))
+		_text(self, Game.bold, proj(0, z + 0.05) + Vector2(0, -14 * s), Game.t("LUNE ×%s") % ("%.1f" % moon_mult()).replace(".0", "").replace(".", Game.dot()) if to_moon else Game.t("RETOUR AU SOLEIL"), int(30 * s) + 6, _a(c, f))
 
 func _draw_notes() -> void:
 	for s in range(segs.size() - 1, -1, -1):
@@ -995,19 +995,19 @@ func _hud() -> void:
 	var ink := Color("fff4e6").lerp(Color("eafcff"), main.phase)
 	_text(hud, Game.bold, Vector2(1850, 116), Game.thousands(roundi(shown_score)), 68, ink, HORIZONTAL_ALIGNMENT_RIGHT)
 	var ac: float = 100.0 * (counts[0] + counts[1] * 0.7 + counts[2] * 0.35) / maxi(1, total_hits)
-	_text(hud, Game.light, Vector2(1850, 158), ("%.2f %%" % ac).replace(".", ",") if total_hits > 0 else "100 %", 30, _a(ink, 0.75), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(hud, Game.light, Vector2(1850, 158), (Game.t("%.2f %%") % ac).replace(".", Game.dot()) if total_hits > 0 else Game.t("100 %"), 30, _a(ink, 0.75), HORIZONTAL_ALIGNMENT_RIGHT)
 	var mu := side_mult() * (2.0 if crowned() else 1.0)
 	if mu > 1.0:
-		_text(hud, Game.bold, Vector2(1850, 212), "×" + ("%.1f" % mu).replace(".0", "").replace(".", ","), 44, accent(), HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(hud, Game.bold, Vector2(1850, 212), "×" + ("%.1f" % mu).replace(".0", "").replace(".", Game.dot()), 44, accent(), HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(hud, Game.bold, Vector2(70, 100), Game.fit(Game.bold, song.title, 40, 640), 40, ink, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + ("   Démo" if auto else "") + ("   Entraînement" if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Démo") if auto else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
 	hud.draw_rect(Rect2(0, 0, 1920, 5), _a(Color.WHITE, 0.08))
 	hud.draw_rect(Rect2(0, 0, 1920 * clampf(t / song.duration, 0, 1), 5), accent())
-	_text(hud, Game.light, Vector2(640, 985), "Vie", 24, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(hud, Game.bold if gauge >= 100 else Game.light, Vector2(1280, 985), Game.key_label(5) + " : Couronne !" if gauge >= 100 else "Couronne", 24, Color("ffd166") if gauge >= 100 else _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	_text(hud, Game.light, Vector2(640, 985), Game.t("Vie"), 24, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(hud, Game.bold if gauge >= 100 else Game.light, Vector2(1280, 985), Game.key_label(5) + Game.t(" : Couronne !") if gauge >= 100 else Game.t("Couronne"), 24, Color("ffd166") if gauge >= 100 else _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
 	var mt := Game.mods_text()
 	if mt != "":
-		_text(hud, Game.bold, Vector2(70, 176), "%s   ×%s" % [mt, ("%.2f" % mod_mult).replace(".", ",")], 26, accent(), HORIZONTAL_ALIGNMENT_LEFT)
+		_text(hud, Game.bold, Vector2(70, 176), "%s   ×%s" % [mt, ("%.2f" % mod_mult).replace(".", Game.dot())], 26, accent(), HORIZONTAL_ALIGNMENT_LEFT)
 	# combo et jugement : hors du chemin des notes, sur un fond sombre
 	var at := Vector2(400, 560) if flat else Vector2(960, 440)
 	var ja := (t - judge_t) / rate
@@ -1019,7 +1019,7 @@ func _hud() -> void:
 		_text(hud, Game.bold, at, str(combo), int(84 + 14 * combo_pop + 20 * main.heat), _a(ink.lerp(accent(), 0.5 * main.heat), 0.95))
 	if ja < 0.45 and total_hits > 0:
 		var c: Color = [Color("ffd166"), accent().lerp(Color.WHITE, 0.3), ink, Color("ff6a78")][judge]
-		_text(hud, Game.bold, at + Vector2(0, 48 - 8 * exp(-ja * 18.0)), NAMES[judge], 36, _a(c, 1.0 - smoothstep(0.25, 0.45, ja)))
+		_text(hud, Game.bold, at + Vector2(0, 48 - 8 * exp(-ja * 18.0)), Game.t(NAMES[judge]), 36, _a(c, 1.0 - smoothstep(0.25, 0.45, ja)))
 	# barre d'écart : tôt à gauche, tard à droite
 	var ex := 960.0
 	var ey := 1066.0
@@ -1032,29 +1032,29 @@ func _hud() -> void:
 			hud.draw_rect(Rect2(ex + clampf(q[0] / 0.135, -1.0, 1.0) * 150.0 - 1.5, ey - 8, 3, 16), _a([Color("ffd166"), accent(), Color("ff6a78")][q[2]], f * 0.9))
 	if retry > 0.08 and not finished:
 		_plate(Vector2(960, 640), Vector2(420, 110))
-		_text(hud, Game.bold, Vector2(960, 650), "Recommencer", 48, ink)
+		_text(hud, Game.bold, Vector2(960, 650), Game.t("Recommencer"), 48, ink)
 		hud.draw_rect(Rect2(810, 672, 300 * minf(1.0, retry / RETRY), 6), accent())
 	elif can_skip():
-		_text(hud, Game.bold, Vector2(960, 640), Game.key_label(4) + " : passer l’intro", 34, _a(ink, 0.85))
+		_text(hud, Game.bold, Vector2(960, 640), Game.key_label(4) + Game.t(" : passer l’intro"), 34, _a(ink, 0.85))
 	var ma := real - msg_t
 	if ma < 1.5 and msg != "":
 		var al := minf(ma * 9.0, 1.0) * (1.0 - smoothstep(1.0, 1.5, ma))
-		var big := msg == "DROP" or msg.begins_with("COURONNE")
+		var big := msg == "DROP" or msg.begins_with(Game.t("COURONNE"))
 		var sz := int((120.0 if big else 64.0) * (1.0 + 0.9 * exp(-ma * 14.0)))
 		var off := 22.0 * exp(-ma * 7.0) + (3.0 if big else 0.0)
 		_text(hud, Game.bold, Vector2(960 - off, 236), msg, sz, _a(main.ca, al * 0.6))
 		_text(hud, Game.bold, Vector2(960 + off, 236), msg, sz, _a(main.cb, al * 0.6))
 		_text(hud, Game.bold, Vector2(960, 236), msg, sz, _a(ink, al))
 	if t < 0.0 and practice == 0:
-		_text(hud, Game.light, Vector2(960, 600), "Joue avec   %s  %s  %s  %s" % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], 34, ink)
-		_text(hud, Game.light, Vector2(960, 646), "Carte de %s" % song.mapper if guided and song.mapper != "" else ("" if guided else Game.key_label(4) + (" : partir côté Lune" if side == 0 else " : partir côté Soleil") + ". La Lune multiplie puis s’éteint, le Soleil la recharge"), 28, _a(ink, 0.8))
+		_text(hud, Game.light, Vector2(960, 600), Game.t("Joue avec   %s  %s  %s  %s") % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], 34, ink)
+		_text(hud, Game.light, Vector2(960, 646), Game.t("Carte de %s") % song.mapper if guided and song.mapper != "" else ("" if guided else Game.key_label(4) + (Game.t(" : partir côté Lune") if side == 0 else Game.t(" : partir côté Soleil")) + Game.t(". La Lune multiplie puis s’éteint, le Soleil la recharge")), 28, _a(ink, 0.8))
 	if life < 30 and not nofail:
 		hud.draw_rect(Rect2(0, 0, 1920, 1080), Color(0.8, 0.02, 0.06, 0.10 + 0.05 * sin(real * 8.0)))
 	if dead:
 		hud.draw_rect(Rect2(0, 0, 1920, 1080), Color(0.02, 0.0, 0.02, minf(dead_t * 0.7, 0.85)))
-		_text(hud, Game.bold, Vector2(960, 540), "EXTINCTION", 110, _a(ink, minf(dead_t, 1.0)))
+		_text(hud, Game.bold, Vector2(960, 540), Game.t("EXTINCTION"), 110, _a(ink, minf(dead_t, 1.0)))
 	if paused and resume_in > 0.0:
 		_plate(Vector2(960, 545), Vector2(420, 190))
-		_text(hud, Game.bold, Vector2(960, 570), "Prêt ?", 100, ink)
+		_text(hud, Game.bold, Vector2(960, 570), Game.t("Prêt ?"), 100, ink)
 		if holding.any(func(h): return h != null):
-			_text(hud, Game.light, Vector2(960, 640), "Reprends ta note tenue", 34, ink)
+			_text(hud, Game.light, Vector2(960, 640), Game.t("Reprends ta note tenue"), 34, ink)
