@@ -1,0 +1,822 @@
+extends "res://scripts/eclipse.gd"
+## Choix du morceau et de la difficulté, réglages, import.
+var sel := 0
+var diff := 1
+var panel := 0            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage
+var view: Array = []      # morceaux affichés, après recherche et tri
+var query := ""
+var typing := false
+var waiting := -1         # touche en cours d'attribution
+var taps := PackedFloat32Array()
+const CALIB_BEAT := 0.6
+const HITSETS := ["Claquement", "Tambour", "Cristal"]
+const KEYROWS := ["Voie 1", "Voie 2", "Voie 3", "Voie 4", "Bifurcation", "Couronne"]
+var row := 0
+var anim: Array = []
+var scroll := 0.0
+# mise en scène : encre sur le jour, craie sur la nuit
+const SUN := [1, 2, 10, 11]          # modificateurs qui allègent, qui corsent, neutres
+const MOON := [3, 4, 5, 6, 7]
+const MID := [0, 12, 8, 9]
+const SHORT := {"EZ": "Frappes larges, dégâts divisés par deux", "NF": "Impossible de perdre", "HR": "Frappes 30 % plus strictes", "HD": "Les notes s’effacent en chemin", "FI": "Les notes surgissent tard", "FL": "Seul le bas est éclairé", "SD": "Une erreur et c’est fini", "AT": "Le jeu joue seul, sans score"}
+var leaving := false
+var title_t := 0.0
+var dial := 0.0
+var glow: Array = []                 # allumage progressif de chaque médaillon
+var last_b := -1
+var status := ""
+var status_t := 0.0
+var kill_t := -9.0
+var real := 0.0
+const ROWS := ["Vitesse des notes", "Piste", "Décalage général", "Calibrer le décalage", "Volume musique", "Volume des frappes", "Son des frappes", "Touches", "Effets visuels", "Mouvements et éclairs"]
+const LINKS := [["Choisir des fichiers sur mon PC", ""], ["Cartes osu!mania 4K", "https://osu.ppy.sh/beatmapsets?m=3&q=keys%3D4"], ["Cartes Quaver", "https://quavergame.com/mapsets"], ["Packs Etterna / StepMania", "https://etternaonline.com/packs"], ["Musiques Newgrounds", "https://www.newgrounds.com/audio"]]
+
+func _ready() -> void:
+	z_index = 110
+	build()
+	glow.resize(mod_rows())
+	glow.fill(0.0)
+	sel = Game.last_song
+	diff = Game.last_diff
+	_reset()
+	Importer.progress.connect(func(s): _status(s))
+	Importer.done.connect(_imported)
+	main.preview(sel)
+
+func _reset() -> void:
+	sel = clampi(sel, 0, Game.songs.size() - 1)
+	diff = clampi(diff, 0, Game.songs[sel].order.size() - 1)
+	anim.resize(Game.songs.size())
+	for i in anim.size():
+		anim[i] = 1.0 if i == sel else 0.0
+	_filter()
+
+func _plain(s: String) -> String:
+	s = s.to_lower()
+	for q in [["àáâäãå", "a"], ["ç", "c"], ["èéêë", "e"], ["ìíîï", "i"], ["ñ", "n"], ["òóôöõø", "o"], ["ùúûü", "u"], ["ýÿ", "y"], ["œ", "oe"], ["æ", "ae"]]:
+		for c in q[0]:
+			s = s.replace(c, q[1])
+	return s
+
+func _filter() -> void:
+	view = []
+	var words := _plain(query).split(" ", false)
+	for i in Game.songs.size():
+		var s: Dictionary = Game.songs[i]
+		var hay := _plain(s.title + " " + s.get("artist", "") + " " + s.get("mapper", "") + " " + s.genre)
+		if Array(words).all(func(w): return hay.contains(w)):
+			view.append(i)
+	var key := func(i: int) -> float:
+		var s: Dictionary = Game.songs[i]
+		match int(Game.opt.sort):
+			1: return -float(s.get("added", 0))
+			2: return s.stats[s.order[mini(1, s.order.size() - 1)]].star
+			3: return s.bpm
+			4:
+				var m := 0.0
+				for d in s.order.size():
+					m = maxf(m, Game.best(i, d).get("score", 0))
+				return -m
+		return 0.0
+	if Game.opt.sort > 0:
+		var ks := {}
+		for i in view:
+			ks[i] = key.call(i)
+		view.sort_custom(func(a, b): return ks[a] < ks[b] if ks[a] != ks[b] else a < b)
+	if not view.is_empty() and not view.has(sel):
+		choose(view[0])
+
+func step(d: int) -> void:
+	if not view.is_empty():
+		choose(view[posmod(view.find(sel) + d, view.size())])
+
+func _status(s: String) -> void:
+	status = s
+	status_t = real
+
+func import_files(files: PackedStringArray) -> void:
+	if Importer.busy:
+		_status("Un import est déjà en cours")
+		return
+	panel = 2
+	_status("Import en cours")
+	Importer.start(files)
+
+func _imported(ids: Array, errors: Array) -> void:
+	var s := ""
+	if ids.size() > 0:
+		s = "%d morceau%s ajouté%s" % [ids.size(), "x" if ids.size() > 1 else "", "s" if ids.size() > 1 else ""]
+		sel = Game.index_of(ids[0])
+		diff = mini(1, Game.songs[sel].order.size() - 1)
+		query = ""
+		if panel == 2:
+			panel = 0
+		main.play_sfx("select")
+	for e in errors.slice(0, 2):
+		s += ("    " if s != "" else "") + e
+	if errors.size() > 2:
+		s += "    et %d autres erreurs" % (errors.size() - 2)
+	_reset()
+	_status(s)
+	if panel != 5:
+		main.preview_id = -1
+		main.preview(sel)
+
+func _process(dt: float) -> void:
+	real += dt
+	for i in anim.size():
+		anim[i] = lerpf(anim[i], 1.0 if i == sel else 0.0, 1.0 - exp(-dt * 13.0))
+	if panel == 5:
+		pass
+	elif main.music.playing:
+		var p: float = main.song_pos()
+		var b := int(p / (60.0 / Game.songs[sel].bpm))
+		if b != last_b:
+			last_b = b
+			main.pulse(0.8)
+			wave = 0.0
+	elif main.preview_id >= 0 and not main.busy and not main.pending:
+		main.preview_id = -1
+		main.preview(sel)
+	_stage(dt)
+
+func choose(i: int) -> void:
+	if i != sel:
+		sel = i
+		title_t = 0.0
+		diff = clampi(diff, 0, Game.songs[sel].order.size() - 1)
+		Game.practice = 0
+		main.play_sfx("move")
+		main.preview(i)
+
+func set_diff(d: int) -> void:
+	d = clampi(d, 0, Game.songs[sel].order.size() - 1)
+	if d != diff:
+		diff = d
+		main.play_sfx("move")
+
+func go() -> void:
+	if not main.busy and not Importer.busy and view.has(sel):
+		main.play_sfx("select")
+		leaving = true
+		main.start_song(sel, diff)
+
+## Renonce à lancer la partie pendant la préparation du son.
+func _cancel() -> void:
+	main.cancel = true
+	leaving = false
+	main.play_sfx("move")
+
+func _search() -> void:
+	typing = true
+	main.play_sfx("move")
+
+func _sort() -> void:
+	Game.opt.sort = (Game.opt.sort + 1) % Game.SORTS.size()
+	Game.save()
+	_filter()
+	main.play_sfx("move")
+
+## Le jeu rouvre sur le dernier morceau choisi.
+func _exit_tree() -> void:
+	Game.last_song = clampi(sel, 0, Game.songs.size() - 1)
+	Game.last_diff = clampi(diff, 0, Game.songs[Game.last_song].order.size() - 1)
+	Game.save()
+
+func remove() -> void:
+	if Game.songs[sel].kind == "original":
+		_status("Les morceaux d’origine ne se suppriment pas")
+	elif real - kill_t < 3.0:
+		main.music.stop()
+		main.preview_id = -1
+		Game.remove_song(sel)
+		_reset()
+		_status("Morceau envoyé à la corbeille")
+		main.preview(sel)
+		kill_t = -9.0
+	else:
+		kill_t = real
+		_status("Appuie encore sur Suppr pour retirer « %s »" % Game.songs[sel].title)
+
+func open_link(i: int) -> void:
+	main.play_sfx("move")
+	if LINKS[i][1] != "":
+		OS.shell_open(LINKS[i][1])
+		return
+	DisplayServer.file_dialog_show("Importer des musiques ou des cartes", OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES,
+		PackedStringArray(["*.osz,*.qp,*.zip,*.smzip,*.osu,*.qua,*.sm,*.ssc,*.mp3,*.ogg,*.wav;Musiques et cartes"]),
+		func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): import_files(paths))
+
+func change(r: int, d: int) -> void:
+	var o: Dictionary = Game.opt
+	match r:
+		0: o.speed = clampi(o.speed + d, 1, 12)
+		1: o.track = 1 - o.track
+		2: o.offset = clampi(o.offset + d * 5, -200, 200)
+		3: _open(5)
+		4: o.music = clampi(o.music + d, 0, 10)
+		5: o.hits = clampi(o.hits + d, 0, 10)
+		6: o.hitset = posmod(o.hitset + d, 3)
+		7: _open(4)
+		8: o.fx = 1 - o.fx
+		9: o.motion = 1 - o.motion
+	main.apply_volumes()
+	main.apply_fx()
+	if r == 5 or r == 6:
+		main.play_hit(0)
+	else:
+		main.play_sfx("move")
+	Game.save()
+
+func value(r: int) -> String:
+	var o: Dictionary = Game.opt
+	return [str(o.speed), "Lecture" if o.track == 1 else "Spectacle", "%+d ms" % o.offset, "Lancer", str(o.music), str(o.hits), HITSETS[o.hitset],
+		"%s %s %s %s" % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], "Complets" if o.fx == 1 else "Légers", "Forts" if o.motion == 1 else "Doux"][r]
+
+func _open(p: int) -> void:
+	if panel == 5 and p != 5:
+		main.preview_id = -1
+		main.preview(sel)
+	panel = p
+	panel_t = 0.0
+	hot.clear()     # les zones de l'ancien panneau ne valent plus
+	row = 0
+	waiting = -1
+	main.play_sfx("move")
+	if p == 5:
+		_start_calib()
+
+# ------------------------------------------------ calibrage
+func _start_calib() -> void:
+	taps.clear()
+	var sr := 44100
+	var n := int(sr * CALIB_BEAT)
+	var b := PackedByteArray()
+	b.resize(n * 2)
+	for i in 2600:
+		b.encode_s16(i * 2, int(22000.0 * exp(-i / 420.0) * sin(TAU * 1250.0 * i / sr)))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = sr
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = n
+	w.data = b
+	main.stems = null
+	main.preview_id = -2     # le clic du calibrage remplace l'écoute
+	main.stretch = 1.0
+	main.base = 0.0
+	main.pending = false
+	main.muffle_to = 0.0
+	main.music.pitch_scale = 1.0
+	main.music.volume_db = 0.0
+	main.music.stream = w
+	main.music.play()
+
+func _tap() -> void:
+	var p: float = main.music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+	taps.append(fposmod(p + CALIB_BEAT / 2.0, CALIB_BEAT) - CALIB_BEAT / 2.0)
+	main.pulse(1.0)
+	if taps.size() >= 20:
+		var ms := calib_result()
+		Game.opt.offset = clampi(ms, -200, 200)
+		Game.save()
+		_open(1)
+		row = 2
+		_status("Décalage réglé à %+d ms" % ms)
+
+## Médiane des frappes, sans les quatre premières (le temps de prendre le rythme).
+func calib_result() -> int:
+	var a := Array(taps.slice(4))
+	a.sort()
+	return roundi(1000.0 * (a[a.size() / 2] + a[(a.size() - 1) / 2]) / 2.0)
+
+# ------------------------------------------------ modificateurs
+func mod_rows() -> int:
+	return Game.MODS.size() + 3
+
+func change_mod(r: int, d: int) -> void:
+	if r == 0:
+		Game.opt.rate = clampi(Game.opt.rate + d * 5, 70, 150)
+		Game.save()
+	elif r == 12:
+		var n := posmod(Game.opt.pitch + d, 14)
+		Game.opt.pitch = n if n <= 7 else n - 14
+		Game.save()
+		if Game.opt.rate == 100:
+			_status("Le pitch s’entend quand la vitesse n’est pas à 1×")
+	elif r <= Game.MODS.size():
+		Game.toggle_mod(Game.MODS[r - 1][0])
+	else:
+		Game.practice = posmod(Game.practice + d, Game.songs[sel].sections.size() + 1)
+	main.play_sfx("move")
+
+## Comme « Adjust pitch » : la musique monte ou descend avec la vitesse, ou garde sa hauteur.
+func toggle_pitch() -> void:
+	row = 12
+	Game.opt.pitch = 0 if Game.opt.pitch == Game.PITCH_LINKED else Game.PITCH_LINKED
+	change_mod(12, 0)
+
+func section_name(k: int) -> String:
+	if k == 0:
+		return "Morceau entier"
+	var q: Dictionary = Game.songs[sel].sections[k - 1]
+	return "%d:%02d %s" % [int(q.t) / 60, int(q.t) % 60, q.name]
+
+func _type(e: InputEventKey) -> void:
+	if e.keycode == KEY_BACKSPACE:
+		query = query.left(-1)
+	elif e.keycode == KEY_ESCAPE:
+		query = ""
+		typing = false
+	elif e.keycode in [KEY_ENTER, KEY_KP_ENTER, KEY_TAB]:
+		typing = false
+	elif e.keycode == KEY_DOWN or e.keycode == KEY_UP:
+		step(1 if e.keycode == KEY_DOWN else -1)
+		return
+	elif e.unicode >= 32 and query.length() < 40:
+		query += char(e.unicode)
+	_filter()
+
+func _bind(e: InputEventKey) -> void:
+	var k: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
+	if k == KEY_KP_ENTER:
+		k = KEY_ENTER
+	if k == KEY_ESCAPE:
+		waiting = -1
+		return
+	if k in [KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F11]:
+		_status("Cette touche est réservée")
+		return
+	var other: int = Game.opt.binds.find(k)
+	if other >= 0:
+		Game.opt.binds[other] = Game.opt.binds[waiting]     # échange plutôt que doublon
+	Game.opt.binds[waiting] = k
+	waiting = -1
+	Game.save()
+	main.play_sfx("select")
+
+func _input(e: InputEvent) -> void:
+	if main.busy:
+		if main.loading and leaving and not click(e) and e is InputEventKey and e.pressed and e.keycode == KEY_ESCAPE:
+			_cancel()
+		return
+	if click(e):
+		return
+	if e is InputEventMouseButton and e.pressed:
+		if panel == 0 and e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			step(1)
+		elif panel == 0 and e.button_index == MOUSE_BUTTON_WHEEL_UP:
+			step(-1)
+	if e is InputEventMouseMotion and waiting < 0:
+		for h in hot:
+			if h.has("row") and h.r.has_point(get_local_mouse_position()):
+				row = h.row
+	if not (e is InputEventKey and e.pressed):
+		return
+	if waiting >= 0:
+		if not e.echo:
+			_bind(e)
+		return
+	if typing:
+		_type(e)
+		return
+	if panel == 5 and e.keycode != KEY_ESCAPE:
+		if not e.echo:
+			_tap()
+		return
+	match e.keycode:
+		KEY_M:
+			if not e.echo:
+				_open(0 if panel == 3 else 3)
+		KEY_U:
+			if panel == 0 and not e.echo and Maj.state not in ["", "charge"]:
+				Maj.act()
+		KEY_P:
+			if panel == 3 and not e.echo:
+				toggle_pitch()
+		KEY_F:
+			if panel == 0:
+				_search()
+		KEY_T:
+			if panel == 0 and not e.echo:
+				_sort()
+		KEY_TAB:
+			if not e.echo:
+				_open(0 if panel == 1 else 1)
+		KEY_I:
+			if not e.echo:
+				_open(0 if panel == 2 else 2)
+		KEY_DELETE:
+			if panel == 0 and not e.echo and not Importer.busy:
+				remove()
+		KEY_ESCAPE:
+			if panel >= 4:
+				_open(1)
+			elif panel > 0:
+				_open(0)
+			elif query != "":
+				query = ""
+				_filter()
+			elif not e.echo:
+				get_tree().quit()
+		KEY_UP, KEY_DOWN:
+			var d := 1 if e.keycode == KEY_DOWN else -1
+			if panel > 0:
+				if panel == 3:
+					var ord := SUN + MID + MOON
+					row = ord[posmod(ord.find(row) + d, ord.size())]
+				else:
+					row = posmod(row + d, [1, ROWS.size(), LINKS.size(), 1, 6, 1][panel])
+				main.play_sfx("move")
+			else:
+				step(d)
+		KEY_LEFT, KEY_RIGHT:
+			var d := 1 if e.keycode == KEY_RIGHT else -1
+			if panel == 1:
+				change(row, d)
+			elif panel == 3:
+				if row in [0, 11, 12]:
+					change_mod(row, d)
+				else:
+					_cross(d)
+			elif panel == 0:
+				set_diff(diff + d)
+		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
+			if e.echo:
+				return
+			if panel == 1:
+				if row == 3 or row == 7:
+					change(row, 1)
+				else:
+					_open(0)
+			elif panel == 3:
+				if row == 0:
+					Game.opt.rate = 100
+					change_mod(0, 0)
+				elif row == 12:
+					toggle_pitch()
+				else:
+					change_mod(row, 1)
+			elif panel == 4:
+				waiting = row
+			elif panel == 2:
+				open_link(row)
+			else:
+				go()
+		KEY_F11:
+			var w := get_window()
+			w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+
+## Passe d'un côté à l'autre de la frontière.
+func _cross(d: int) -> void:
+	if row in SUN:
+		row = (0 if SUN.find(row) < 2 else 8) if d > 0 else row
+	elif row in MOON:
+		row = (0 if MOON.find(row) < 2 else 9) if d < 0 else row
+	elif row == 8:
+		row = 9 if d > 0 else 11
+	else:
+		row = 7 if d > 0 else 8
+	main.play_sfx("move")
+
+# ------------------------------------------------ mise en scène
+func row_y(i: int) -> float:
+	return 262.0 + i * 70.0 if panel == 1 else 330.0 + i * 96.0
+
+## Place de l'astre, sa taille et sa phase selon l'écran.
+func _stage(dt: float) -> void:
+	title_t += dt
+	panel_t += dt
+	wave = minf(1.0, wave + dt * 1.5)
+	var p := Vector2(960, 400)
+	var r := 220.0
+	var k := 0.0
+	var n: int = Game.songs[sel].order.size()
+	k = lerpf(-0.6, 0.78, float(diff) / (n - 1)) if n > 1 else clampf(Game.songs[sel].stats[Game.songs[sel].order[0]].star / 6.0, 0.0, 1.0) * 1.4 - 0.6
+	match panel:
+		1, 4:
+			p = Vector2(960, row_y(row) - 13)
+			r = 24.0
+			k = 0.0
+		2:
+			p = Vector2(960, 380)
+			r = 170.0
+			k = -0.3
+		3:
+			p = Vector2(960, 330)
+			r = 160.0
+			var m := Game.mod_mult()
+			k = clampf(m - 1.0, 0.0, 0.96) if m >= 1.0 else maxf(-0.96, (m - 1.0) / 0.8)
+		5:
+			p = Vector2(960, 300)
+			r = 130.0
+			k = 0.0
+	if leaving:
+		k = lerpf(-0.95, 0.9, main.job_run.progress) if main.loading and main.job_run else 1.0
+	var e := 1.0 - exp(-dt * 11.0)
+	pos = pos.lerp(p, e)
+	rad = lerpf(rad, r, e)
+	kk = lerpf(kk, k, 1.0 - exp(-dt * (16.0 if leaving else 6.0)))
+	dial = lerpf(dial, _dial_angle(Game.opt.rate / 100.0), 1.0 - exp(-dt * 14.0))
+	for i in glow.size():
+		glow[i] = move_toward(glow[i], 1.0 if _active(i) else 0.0, dt * 7.0)
+	paint(28.0 if panel == 3 else 88.0)
+
+func _active(i: int) -> bool:
+	return Game.opt.rate != 100 if i == 0 else (Game.practice > 0 if i == 11 else Game.opt.pitch != 0 if i == 12 else Game.mod(Game.MODS[i - 1][0]))
+
+func _dial_angle(r: float) -> float:
+	return deg_to_rad((r - 1.0) / (0.3 if r < 1.0 else 0.5) * 120.0)
+
+func _at(r: float, a: float) -> Vector2:
+	return pos + Vector2(sin(a), -cos(a)) * r
+
+func _draw() -> void:
+	hot.clear()
+	duals.clear()
+	_side(false)
+	match panel:
+		0: _draw_songs()
+		1: _draw_settings()
+		2: _draw_import()
+		3: _draw_mods()
+		4: _draw_keys()
+		5: _draw_calib()
+	draw_set_transform(Vector2.ZERO)
+	if leaving and main.loading:
+		both(Game.bold, Vector2(960, 976), "Préparation du son  %d %%" % int(100 * (main.job_run.progress if main.job_run else 0.0)), 28)
+		hot.clear()     # pendant l'attente, seule l'annulation répond
+		_button(["Échap annuler", _cancel], 90, false)
+		draw_set_transform(Vector2.ZERO)
+	elif status != "" and (real - status_t < 7.0 or Importer.busy):
+		both(Game.bold, Vector2(960, 976), Game.fit(Game.bold, status + ("…" if Importer.busy else ""), 28, 1500), 28)
+
+func _draw_songs() -> void:
+	tx(Game.bold, 90, 122, "ÉCLIPSE", 64, INK)
+	tx(mid, 352, 122, Maj.version, 26, soft())
+	if Maj.state != "":
+		tx(Game.bold, 90, 160, Maj.text(), 26, INK)
+		if Maj.state != "charge":
+			hot.append({"r": Rect2(80, 132, 480, 42), "f": Maj.act})
+	# liste : la sélection reste au centre d'une fenêtre de sept lignes
+	var at := maxi(0, view.find(sel))
+	scroll = lerpf(scroll, clampf(at - 3.0, 0.0, maxf(0.0, view.size() - 7.0)), 0.2)
+	for j in view.size():
+		var y := 272.0 + (j - scroll) * 62.0
+		var vis := smoothstep(205.0, 262.0, y) * (1.0 - smoothstep(650.0, 700.0, y))
+		if vis < 0.01:
+			continue
+		var i: int = view[j]
+		var a: float = anim[i]
+		var size := int(lerpf(35, 43, a))
+		tx(Game.bold if i == sel else mid, 90 + 44 * a, y, Game.fit(Game.bold, Game.songs[i].title, size, 480 - 44 * a), size, fade(soft(0.2 * (1.0 - a)), vis))
+		if a > 0.02:
+			draw_circle(Vector2(103, y - 15), 13 * a, fade(INK, vis))
+		hot.append({"r": Rect2(80, y - 44, 540, 58), "f": (go if i == sel else choose.bind(i))})
+	if typing or query != "":
+		tx(Game.bold, 90, 196, "Recherche : " + query + ("|" if typing and fmod(real, 1.0) < 0.5 else ""), 30, INK)
+	if view.is_empty():
+		tx(mid, 90, 272, "Aucun morceau trouvé", 35, INK)
+	tx(mid, 90, 726, "%d morceaux, tri : %s" % [view.size(), Game.SORTS[Game.opt.sort].to_lower() if Game.opt.sort != 3 else "BPM"], 24, soft())
+	# le titre se recompose de part et d'autre de la frontière
+	var s: Dictionary = Game.songs[sel]
+	var sl := 150.0 * exp(-title_t * 9.0)
+	var big := 170
+	while big > 84 and Game.bold.get_string_size(s.title, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > 1500:
+		big -= 6
+	both(Game.bold, Vector2(960, 860), Game.fit(Game.bold, s.title, big, 1560), big, sl)
+	var sp: float = Game.opt.rate / 100.0     # tout s'affiche à la vitesse choisie
+	var info := "%s, %s BPM, %d:%02d" % [Game.fit(Game.light, s.genre, 30, 420), Game.bpm_text(s.bpm * sp), int(s.duration / sp) / 60, int(s.duration / sp) % 60]
+	if s.kind == "carte" and s.mapper != "":
+		info += ", carte de " + Game.fit(Game.light, s.mapper, 30, 300)
+	elif s.kind == "auto":
+		info += ", carte automatique"
+	both(Game.light, Vector2(960, 920), info, 30, sl * 0.6)
+	hot.append({"r": Rect2(pos - Vector2(rad, rad), Vector2(rad, rad) * 2.0), "f": go})
+	_side(true)
+	_draw_right(s)
+	if not (leaving and main.loading):
+		_foot([["F chercher", _search], ["T trier", _sort], ["I importer", _open.bind(2)], ["Suppr retirer", remove]], [["M modificateurs", _open.bind(3)], ["Tab réglages", _open.bind(1)], ["Entrée jouer", go]])
+
+## Nom de difficulté choisi : réduit pour tenir, puis coupé sur deux lignes.
+func _draw_name(s: String, y: float, c: Color) -> void:
+	var size := Game.fit_size(Game.bold, s, 54, 34, 360)
+	if Game.bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= 360:
+		tx(Game.bold, 1340, y, s, size, c)
+		return
+	size = Game.fit_size(Game.bold, s, 30, 24, 690)
+	var cut := 1
+	for k in range(1, s.length() + 1):
+		if Game.bold.get_string_size(s.left(k), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > 360:
+			break
+		cut = k
+	var sp := s.rfind(" ", cut)
+	if sp > cut / 2:
+		cut = sp
+	tx(Game.bold, 1340, y - 24, s.left(cut).strip_edges(), size, c)
+	tx(Game.bold, 1340, y + 8, Game.fit(Game.bold, s.substr(cut).strip_edges(), size, 360), size, c)
+
+func _draw_right(s: Dictionary) -> void:
+	var sp: float = Game.opt.rate / 100.0
+	var hard := pow(sp, 0.92)     # les étoiles suivent la densité
+	var n: int = s.order.size()
+	var first := clampi(diff - 1, 0, maxi(0, n - 3))
+	for q in mini(3, n):
+		var d := first + q
+		var y := 272.0 + q * 76.0
+		var on := d == diff
+		var c := ray() if on else fade(CHALK, 0.7)
+		var f: Font = Game.bold if on else Game.light
+		var nm := Game.diff_name(sel, d)
+		if on:
+			_draw_name(nm, y, c)
+		else:
+			var z := Game.fit_size(f, nm, 40, 28, 370)
+			tx(f, 1340, y, Game.fit(f, nm, z, 370), z, c)
+		tx(f, 1830, y, "★ " + ("%.1f" % (s.stats[s.order[d]].star * hard)).replace(".", ","), 40 if on else 30, GOLD if sp != 1.0 and on else c, HORIZONTAL_ALIGNMENT_RIGHT)
+		hot.append({"r": Rect2(1320, y - 52, 530, 72), "f": set_diff.bind(d)})
+	if n > 3:
+		tx(Game.light, 1830, 196, "%d sur %d" % [diff + 1, n], 24, fade(CHALK, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_rect(Rect2(1340, 474, 490, 2), fade(CHALK, 0.28))
+	var b := Game.best(sel, diff)
+	var st: Dictionary = s.stats[s.order[diff]]
+	if b.is_empty():
+		tx(Game.light, 1340, 534, "Pas encore de record", 30, fade(CHALK, 0.8))
+	else:
+		var old := Game.outdated(sel, b)
+		tx(Game.light, 1340, 534, "Ancien barème" if old else "Record", 28, fade(CHALK, 0.8))
+		tx(Game.bold, 1830, 536, Game.thousands(int(b.score)), 46, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+		tx(Game.light, 1830, 580, "Rang %s, %s %%%s" % [b.rank, ("%.2f" % b.acc).replace(".", ","), "" if old or b.get("mods", "") == "" else ", " + b.mods], 26, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	tx(Game.light, 1340, 630, "%d notes, %s par seconde" % [st.n, ("%.1f" % (st.nps * sp)).replace(".", ",")], 26, fade(CHALK, 0.8) if sp == 1.0 else GOLD)
+	var m := Game.mods_text()
+	var line := "%s   ×%s" % [m, ("%.2f" % Game.mod_mult()).replace(".", ",")] if m != "" else ""
+	if Game.opt.auto:
+		line += "   Démo"
+	if Game.practice > 0:
+		line += "   Entraînement"
+	tx(Game.bold, 1340, 690, Game.fit(Game.bold, line.strip_edges(), 32, 490), 32, GOLD)
+	hot.append({"r": Rect2(1320, 656, 530, 50), "f": _open.bind(3)})
+
+## Tableau posé sur la frontière : l'intitulé au jour, la valeur à la nuit, l'astre en curseur.
+func _table(names: Array, vals: Array, size: int) -> void:
+	for i in names.size():
+		var on := i == row
+		var f: Font = Game.bold if on else Game.light
+		_side(false)
+		tx(Game.bold if on else mid, 880, row_y(i), names[i], size, soft(0.0 if on else 0.2), HORIZONTAL_ALIGNMENT_RIGHT)
+		_side(true)
+		tx(f if not on else Game.bold, 1040, row_y(i), vals[i], size, ray() if on else fade(CHALK, 0.78))
+
+func _draw_settings() -> void:
+	tx(Game.bold, 90, 150, "Réglages", 84, INK)
+	var vals := []
+	for i in ROWS.size():
+		vals.append(("‹  %s  ›" if i == row and i != 3 and i != 7 else "%s") % value(i))
+		hot.append({"r": Rect2(300, row_y(i) - 48, 600, 68), "f": func(): row = i; change(i, -1), "row": i})
+		hot.append({"r": Rect2(1020, row_y(i) - 48, 600, 68), "f": func(): row = i; change(i, 1), "row": i})
+	_table(ROWS, vals, 40)
+	_foot([["Flèches choisir et modifier", Callable()]], [["Tab retour", _open.bind(0)]])
+
+func _draw_keys() -> void:
+	tx(Game.bold, 90, 150, "Touches", 84, INK)
+	var vals := []
+	for i in 6:
+		vals.append("Appuie sur une touche" if waiting == i else Game.key_label(i))
+		hot.append({"r": Rect2(300, row_y(i) - 60, 1320, 90), "f": func(): row = i; waiting = i, "row": i})
+	_table(KEYROWS, vals, 50)
+	_foot([["Flèches choisir", Callable()], ["Entrée modifier", Callable()]], [["Échap retour", _open.bind(1)]])
+
+func _draw_import() -> void:
+	tx(Game.bold, 90, 150, "Importer", 84, INK)
+	for q in [[290, "Cartes 4 touches", ".osz   .qp   .zip   .sm", "Notes d’origine, décor automatique"], [470, "Musique seule", ".mp3   .ogg   .wav", "Une carte est créée pour toi"]]:
+		tx(Game.bold, 90, q[0], q[1], 40, INK)
+		tx(Game.bold, 90, q[0] + 46, q[2], 30, INK)
+		tx(mid, 90, q[0] + 86, q[3], 26, soft())
+	both(Game.bold, Vector2(960, 800), "Glisse tes fichiers ici", 110)
+	both(Game.light, Vector2(960, 860), "n’importe où dans la fenêtre", 30)
+	_side(true)
+	for i in LINKS.size():
+		var y := 290.0 + i * 74
+		var on := i == row
+		var f: Font = Game.bold if on else Game.light
+		tx(f, 1300, y, Game.fit(f, LINKS[i][0], 36, 540), 36, ray() if on else fade(CHALK, 0.78))
+		if on:
+			draw_circle(Vector2(1276, y - 12), 9, ray())
+		hot.append({"r": Rect2(1270, y - 48, 580, 70), "f": func(): row = i; open_link(i), "row": i})
+	_foot([["Flèches choisir", Callable()]], [["Entrée ouvrir", Callable()], ["I retour", _open.bind(0)]])
+
+# ------------------------------------------------ modificateurs
+func _draw_mods() -> void:
+	tx(Game.bold, 90, 150, "Soleil", 84, INK)
+	tx(mid, 92, 196, "Allège la partie, baisse le score", 26, soft())
+	for j in SUN.size():
+		_mod(SUN[j], Vector2(134, 300 + j * 132), false)
+	_side(true)
+	tx(Game.bold, 1330, 150, "Lune", 84, CHALK)
+	tx(Game.light, 1332, 196, "Corse la partie, monte le score", 26, fade(CHALK, 0.8))
+	for j in MOON.size():
+		_mod(MOON[j], Vector2(1374, 300 + j * 132), true)
+	draw_set_transform(Vector2.ZERO)
+	# vitesse : une planète sur son cadran, le tempo normal pile sur la frontière
+	for i in 17:
+		var v := 0.7 + i * 0.05
+		var a := _dial_angle(v)
+		var c := CHALK if a > 0.001 else INK
+		var main_tick: bool = i in [0, 1, 6, 11, 16]
+		draw_line(_at(rad + 62, a), _at(rad + (84 if main_tick else 74), a), c, 4.0 if main_tick else 2.0, true)
+	var pl := _at(rad + 73, dial)
+	draw_circle(pl, 25.0 if row == 0 else 19.0, CHALK if dial < 0.02 else INK)
+	draw_circle(pl, 19.0 if row == 0 else 15.0, INK if dial < -0.02 else GOLD)
+	var lab: String = ("%.2f" % (Game.opt.rate / 100.0)).replace(".", ",") + {150: "  DT", 75: "  HT"}.get(int(Game.opt.rate), "")
+	both(Game.bold, _at(rad + 134 + 26 * absf(sin(dial)), dial) + Vector2(0, 11), "‹ %s ›" % lab if row == 0 else lab, 32)
+	hot.append({"r": Rect2(700, 60, 260, 485), "f": func(): row = 0; change_mod(0, -1)})
+	hot.append({"r": Rect2(960, 60, 260, 485), "f": func(): row = 0; change_mod(0, 1)})
+	both(Game.bold if row == 12 or Game.opt.rate != 100 else Game.light, Vector2(960, 584), "‹ %s ›" % Game.pitch_text() if row == 12 else Game.pitch_text(), 34)
+	hot.append({"r": Rect2(720, 548, 480, 56), "f": toggle_pitch, "row": 12})
+	both(Game.bold, Vector2(960, 744), "×" + ("%.2f" % Game.mod_mult()).replace(".", ","), 170)
+	both(Game.light, Vector2(960, 794), "multiplicateur de score", 28)
+	for q in [[8, 830.0, "Miroir", INK], [9, 1090.0, "Aléatoire", CHALK]]:
+		_medal(q[0], Vector2(q[1], 872), 38, q[0] == 9)
+		draw_string(Game.bold, Vector2(q[1] - 150, 950), q[2], HORIZONTAL_ALIGNMENT_CENTER, 300, 30, q[3])
+		hot.append({"r": Rect2(q[1] - 100, 825, 200, 140), "f": func(): row = q[0]; change_mod(q[0], 1), "row": q[0]})
+	_foot([["Flèches choisir", Callable()], ["Entrée activer", Callable()]], [["P pitch", toggle_pitch], ["M retour", _open.bind(0)]])
+
+func _mod(i: int, at: Vector2, night: bool) -> void:
+	var c := CHALK if night else INK
+	_medal(i, at, 44, night)
+	var nm := "Entraînement"
+	var info := section_name(Game.practice)
+	var mu := ""
+	if i == 11:
+		info = "‹ %s ›" % Game.fit(Game.light, info, 24, 380) if row == 11 else Game.fit(Game.light, info, 24, 400)
+	else:
+		var q: Array = Game.MODS[i - 1]
+		nm = q[1]
+		info = SHORT[q[0]]
+		mu = "" if q[3] == 1.0 else "×" + ("%.2f" % q[3]).replace(".", ",").trim_suffix("0")
+	tx(Game.bold, at.x + 68, at.y + 2, nm, 40, c)
+	tx(Game.light if night else mid, at.x + 68, at.y + 36, info, 24, fade(c, 0.8) if night else soft())
+	tx(Game.bold, at.x + 456, at.y + 2, mu, 32, c.lerp(GOLD, glow[i]) if night else c, HORIZONTAL_ALIGNMENT_RIGHT)
+	hot.append({"r": Rect2(at.x - 56, at.y - 58, 530, 118), "f": func(): row = i; change_mod(i, 1), "row": i})
+
+## Médaillon : cercle vide au repos, plein quand il est actif, une lune en orbite sous le curseur.
+func _medal(i: int, at: Vector2, r: float, night: bool) -> void:
+	var c := CHALK if night else INK
+	var g: float = glow[i]
+	draw_circle(at, r, c, false, 3.0, true)
+	if g > 0.01:
+		draw_circle(at, r * ease(g, 0.4), c)
+	if row == i:
+		draw_circle(at, r + 11, fade(c, 0.45), false, 2.0, true)
+		draw_circle(at + Vector2.from_angle(real * 2.6) * (r + 11), 7, c)
+	var back := (Color("0b0d1a") if night else day()).lerp(c, 0.0)
+	_glyph(i, at, r * 0.55, c.lerp(back, g), back.lerp(c, g))
+
+func _glyph(i: int, p: Vector2, r: float, c: Color, back: Color) -> void:
+	match i:
+		1: # grand soleil tranquille
+			draw_circle(p, r, c)
+		2: # astre retenu par l'horizon
+			draw_circle(p - Vector2(0, r * 0.3), r * 0.6, c)
+			draw_arc(p - Vector2(0, r * 0.3), r * 1.1, PI * 0.15, PI * 0.85, 24, c, 5.0, true)
+		3: # cible étroite
+			draw_circle(p, r * 0.32, c)
+			for k in 4:
+				var u := Vector2.from_angle(k * PI / 2)
+				draw_line(p + u * r * 0.62, p + u * r * 1.15, c, 5.0)
+		4, 5: # bandes qui s'effacent, ou qui apparaissent
+			for k in 4:
+				var h := r * (0.42 - 0.11 * k)
+				var y := -r + k * r * 0.56 if i == 4 else r - k * r * 0.56 - h
+				draw_rect(Rect2(p + Vector2(-r * 0.8, y), Vector2(r * 1.6, h)), c)
+		6: # faisceau
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-r * 0.2, -r), p + Vector2(r * 0.2, -r), p + Vector2(r, r * 0.8), p + Vector2(-r, r * 0.8)]), c)
+		7: # astre fendu
+			draw_circle(p, r, c)
+			draw_polyline(PackedVector2Array([p + Vector2(r * 0.25, -r * 1.1), p + Vector2(-r * 0.2, -r * 0.1), p + Vector2(r * 0.25, r * 0.1), p + Vector2(-r * 0.2, r * 1.1)]), back, 6.0)
+		8: # deux moitiés face à face
+			for k in [-1.0, 1.0]:
+				var pts := PackedVector2Array()
+				for q in 17:
+					pts.append(p + Vector2(k * (r * 0.16 + sin(PI * q / 16.0) * r * 0.85), -cos(PI * q / 16.0) * r))
+				draw_colored_polygon(pts, c)
+		9: # astres éparpillés
+			for q in [Vector2(-0.65, -0.5), Vector2(0.5, -0.7), Vector2(-0.05, 0.1), Vector2(0.7, 0.5), Vector2(-0.6, 0.72)]:
+				draw_circle(p + q * r, r * 0.23, c)
+		10: # lecture
+			draw_colored_polygon(PackedVector2Array([p + Vector2(-r * 0.6, -r * 0.85), p + Vector2(r * 0.95, 0), p + Vector2(-r * 0.6, r * 0.85)]), c)
+		11: # orbite en boucle
+			draw_circle(p, r * 0.8, c, false, 5.0, true)
+			draw_circle(p + Vector2(r * 0.8, 0), r * 0.32, c)
+
+func _draw_calib() -> void:
+	tx(Game.bold, 90, 150, "Calibrage", 84, INK)
+	tx(mid, 92, 200, "Ferme les yeux et tape une touche sur chaque clic.", 28, INK)
+	# la frontière est l'instant exact du clic : tôt côté jour, tard côté nuit
+	for i in taps.size():
+		var x := clampf(taps[i] / 0.2, -1, 1) * 420.0
+		draw_circle(Vector2(960 + x, 500 + i * 12), 8, fade(INK if x < 0 else ray(), 0.35 if i < 4 else 1.0))
+	tx(Game.bold, 480, 620, "tôt", 40, INK, HORIZONTAL_ALIGNMENT_RIGHT)
+	tx(Game.bold, 1440, 620, "tard", 40, CHALK)
+	both(Game.bold, Vector2(960, 890), "%d / 20" % taps.size(), 150)
+	_foot([["N’importe quelle touche", Callable()]], [["Échap annuler", _open.bind(1)]])

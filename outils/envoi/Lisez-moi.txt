@@ -1,0 +1,15 @@
+﻿ÉCLIPSE
+
+1. Extrais tout le zip dans un dossier (ne lance pas le jeu depuis le zip).
+2. Double-clique sur Eclipse.exe. Garde Eclipse.pck à côté.
+
+Si Windows affiche « Windows a protégé votre ordinateur » : le jeu n’est pas signé.
+Clique sur « Informations complémentaires » puis « Exécuter quand même ».
+
+Touches : D F J K pour les notes, Espace aux bifurcations, Entrée pour la Couronne, Échap pour la pause.
+Tout se change dans les réglages (Tab). F11 : plein écran.
+Maintiens Retour arrière pour recommencer, F3 et F4 pour la vitesse des notes.
+Tu peux glisser des cartes osu!mania 4K, Quaver, StepMania ou une musique dans la fenêtre.
+
+Le jeu se met à jour tout seul : la nouvelle version se télécharge pendant que tu joues
+et se met en place quand tu fermes le jeu.

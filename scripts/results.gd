@@ -1,0 +1,122 @@
+extends "res://scripts/eclipse.gd"
+## Bilan de la partie, avec répartition des frappes et correction du décalage.
+var r: Dictionary
+var record := false
+var applied := false
+var a := 0.0
+
+func _ready() -> void:
+	z_index = 110
+	build()
+	pos = Vector2(960, 310)
+	rad = 180.0
+	kk = -0.95
+	if not r.dead and not r.auto and not r.practice:
+		record = Game.submit(r.song, r.diff, r)
+	if not r.dead:
+		main.play_sfx("fin")
+
+func can_apply() -> bool:
+	return not applied and not r.auto and r.deltas.size() > 30 and absf(r.mean) >= 8.0
+
+func _process(dt: float) -> void:
+	a = minf(1.0, a + dt * 0.8)
+	panel_t += dt
+	if a >= 1.0:
+		wave = minf(1.0, wave + dt * 0.9)
+	elif a > 0.0:
+		wave = 0.0
+	kk = lerpf(-0.95, phase_of(), 1.0 - pow(1.0 - a, 3.0))
+	paint()
+
+func _input(e: InputEvent) -> void:
+	# les dernières touches frappées en jeu ne doivent pas fermer le bilan
+	if main.busy or panel_t < 1.0 or click(e) or not (e is InputEventKey and e.pressed and not e.echo):
+		return
+	match e.keycode:
+		KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE:
+			_leave()
+		KEY_R:
+			_again()
+		KEY_C:
+			_fix()
+
+func _leave() -> void:
+	main.play_sfx("move")
+	main.show_menu()
+
+func _again() -> void:
+	main.play_sfx("select")
+	main.start_song(r.song, r.diff)
+
+func _fix() -> void:
+	if can_apply():
+		if r.guided:
+			Game.shift_song_offset(Game.songs[r.song].id, roundi(r.mean))
+		else:
+			Game.opt.offset = clampi(Game.opt.offset + roundi(r.mean), -200, 200)
+		applied = true
+		Game.save()
+		main.play_sfx("move")
+
+## Meilleure est la partie, plus l'éclipse est complète. Une partie perdue la laisse où elle s'est arrêtée.
+func phase_of() -> float:
+	if r.dead:
+		return lerpf(-0.95, 0.5, r.progress)
+	if r.full:
+		return 1.0
+	return {"S": 0.92, "A": 0.76, "B": 0.6, "C": -0.62}.get(r.rank, -0.85)
+
+func _draw() -> void:
+	duals.clear()
+	hot.clear()
+	var k := 1.0 - pow(1.0 - a, 4.0)
+	var s: Dictionary = Game.songs[r.song]
+	_side(false)
+	tx(Game.bold, 90, 150, Game.fit(Game.bold, s.title, 64, 560), 64, INK)
+	tx(mid, 90, 200, Game.fit(mid, Game.diff_name(r.song, r.diff), 30, 560), 30, soft())
+	if r.mods != "":
+		tx(Game.bold, 90, 250, "%s   ×%s" % [r.mods, ("%.2f" % r.mult).replace(".", ",")], 30, INK)
+	for i in 4:
+		pair(90, 560, 350 + i * 66, ["Parfait", "Super", "Bien", "Raté"][i], str(int(r.counts[i] * k)), false, 44)
+	_side(true)
+	tx(Game.bold, 1830, 150, ("%.2f %%" % (r.acc * k)).replace(".", ","), 84, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+	tx(Game.light, 1830, 200, "de précision", 30, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	pair(1340, 1830, 350, "Meilleur combo", str(r.combo), true, 44)
+	pair(1340, 1830, 416, "Tenues", "%d sur %d" % [r.holds[0], r.holds[0] + r.holds[1]], true, 44)
+	if r.guided:
+		pair(1340, 1830, 482, "Carte de", Game.fit(Game.bold, s.mapper if s.mapper != "" else "inconnu", 44, 330), true, 44)
+	else:
+		pair(1340, 1830, 482, "Côté Lune", "%d %%" % roundi(r.moon), true, 44)
+	draw_set_transform(Vector2.ZERO)
+	# le rang est gravé sur l'astre
+	if not r.dead:
+		var e := smoothstep(0.45, 0.8, a)
+		draw_string(Game.bold, Vector2(660, 392 - 24 * (1.0 - e)), r.rank, HORIZONTAL_ALIGNMENT_CENTER, 600, 230, fade(CHALK if phase_of() > 0.0 else INK, e))
+	both(Game.bold, Vector2(960, 752), Game.thousands(int(r.score * k)), 150)
+	var tag := "Démo, score non enregistré" if r.auto else ("Entraînement, score non enregistré" if r.practice else ("Éteint à %d %%" % int(r.progress * 100) if r.dead else ("Nouveau record" if record else "")))
+	if r.full:
+		tag += ", sans faute" if tag != "" else "Sans faute"
+	both(Game.bold, Vector2(960, 806), tag, 34)
+	# écarts : la frontière est la frappe parfaite, tôt côté jour, tard côté nuit
+	var h := []
+	h.resize(41)
+	h.fill(0)
+	for d in r.deltas:
+		h[clampi(roundi(d / 0.135 * 20.0) + 20, 0, 40)] += 1
+	var mx: int = maxi(1, h.max())
+	for i in 41:
+		var x := 960.0 + (i - 20) * 20.0
+		var v: float = 3.0 + 84.0 * h[i] / mx * k
+		if i == 20:
+			draw_rect(Rect2(x - 8, 930 - v, 8, v), INK)
+			draw_rect(Rect2(x, 930 - v, 8, v), ray())
+		else:
+			draw_rect(Rect2(x - 8, 930 - v, 16, v), INK if i < 20 else ray())
+	tx(Game.bold, 530, 932, "tôt", 28, INK, HORIZONTAL_ALIGNMENT_RIGHT)
+	tx(Game.bold, 1390, 932, "tard", 28, CHALK)
+	var m := "Écart moyen %+d ms" % roundi(r.mean)
+	if applied:
+		m = "Décalage %s : %+d ms" % ["de ce morceau" if r.guided else "général", Game.song_offsets.get(Game.songs[r.song].id, 0) if r.guided else Game.opt.offset]
+	both(Game.light, Vector2(960, 978), m, 28)
+	_foot([["R rejouer", _again]] + ([["C corriger le décalage", _fix]] if can_apply() else []), [["Entrée menu", _leave]])

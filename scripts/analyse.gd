@@ -1,0 +1,499 @@
+extends RefCounted
+## Analyse d'un morceau : attaques par bande, tempo, calage, sections, puis partitions automatiques.
+const N := 512
+const HOP := 256
+const LAG := 0.0096   # retard entre une attaque et son pic, mesuré sur des morceaux de tempo connu
+var rate := 22050.0
+var dt := HOP / 22050.0
+var frames := 0
+var low := PackedFloat32Array()    # nouveauté spectrale par bande
+var mid := PackedFloat32Array()
+var high := PackedFloat32Array()
+var energy := PackedFloat32Array()
+var body := PackedFloat32Array()   # énergie médium, pour les tenues
+var centro := PackedFloat32Array()
+var bpm := 120.0
+var phase := 0.0
+var confidence := 0.0
+var length := 0.0
+var _x := PackedFloat32Array()
+var _win := PackedFloat32Array()
+var _cos := PackedFloat32Array()
+var _sin := PackedFloat32Array()
+var _rev := PackedInt32Array()
+var _out: Array = []
+var _m := Mutex.new()
+
+func run(stream: AudioStream) -> void:
+	length = stream.get_length()
+	rate = AudioServer.get_mix_rate() / 2.0
+	dt = HOP / rate
+	var total := int(minf(length, 1200.0) * rate)
+	var pb := stream.instantiate_playback()
+	pb.start(0.0)
+	while _x.size() < total:
+		var b: PackedVector2Array = pb.mix_audio(2.0, mini(32768, total - _x.size()))
+		if b.is_empty():
+			break
+		var c := PackedFloat32Array()
+		c.resize(b.size())
+		for i in b.size():
+			c[i] = (b[i].x + b[i].y) * 0.5
+		_x.append_array(c)
+	pb.stop()
+	frames = maxi(0, (_x.size() - N) / HOP)
+	_tables()
+	var chunk := 512
+	var jobs := ceili(float(frames) / chunk)
+	_out.resize(jobs)
+	if jobs > 0:
+		var g := WorkerThreadPool.add_group_task(_spectra.bind(chunk), jobs)
+		WorkerThreadPool.wait_for_group_task_completion(g)
+	for a in [low, mid, high, energy, body, centro]:
+		a.resize(frames)
+	var k := 0
+	for o in _out:
+		for i in o[0].size():
+			low[k] = o[0][i]
+			mid[k] = o[1][i]
+			high[k] = o[2][i]
+			energy[k] = o[3][i]
+			body[k] = o[4][i]
+			centro[k] = o[5][i]
+			k += 1
+	_out.clear()
+	_x.clear()
+
+func _tables() -> void:
+	_win.resize(N)
+	_rev.resize(N)
+	for i in N:
+		_win[i] = 0.5 - 0.5 * cos(TAU * i / (N - 1))
+		var r := 0
+		for b in 9:
+			r |= ((i >> b) & 1) << (8 - b)
+		_rev[i] = r
+	for i in N / 2:
+		_cos.append(cos(TAU * i / N))
+		_sin.append(-sin(TAU * i / N))
+
+## Spectres d'un bloc d'images : deux images réelles par transformée complexe.
+func _spectra(job: int, chunk: int) -> void:
+	var a := job * chunk
+	var b := mini(frames, a + chunk)
+	var res := []
+	for i in 6:
+		var p := PackedFloat32Array()
+		p.resize(b - a)
+		res.append(p)
+	var half := N / 2
+	var prev := PackedFloat32Array()
+	prev.resize(half)
+	var re := PackedFloat32Array()
+	var im := PackedFloat32Array()
+	re.resize(N)
+	im.resize(N)
+	var lo_end := int(160.0 / rate * N) + 1
+	var mid_end := int(2500.0 / rate * N)
+	var f := maxi(0, a - 2)
+	while f < b:
+		var p0 := f * HOP
+		var p1 := mini(f + 1, frames - 1) * HOP
+		for i in N:
+			var r := _rev[i]
+			re[r] = _x[p0 + i] * _win[i]
+			im[r] = _x[p1 + i] * _win[i]
+		var size := 2
+		while size <= N:
+			var h := size >> 1
+			var step := N / size
+			for s in range(0, N, size):
+				var w := 0
+				for j in range(s, s + h):
+					var q := j + h
+					var tr := re[q] * _cos[w] - im[q] * _sin[w]
+					var ti := re[q] * _sin[w] + im[q] * _cos[w]
+					re[q] = re[j] - tr
+					im[q] = im[j] - ti
+					re[j] += tr
+					im[j] += ti
+					w += step
+			size <<= 1
+		for u in 2:
+			var fl := 0.0
+			var fm := 0.0
+			var fh := 0.0
+			var e := 0.0
+			var bd := 0.0
+			var cs := 0.0
+			var ct := 0.0001
+			for i in range(1, half):
+				var r2 := re[N - i]
+				var i2 := im[N - i]
+				var xr := (re[i] + r2) * 0.5 if u == 0 else (im[i] + i2) * 0.5
+				var xi := (im[i] - i2) * 0.5 if u == 0 else (r2 - re[i]) * 0.5
+				var pw := xr * xr + xi * xi
+				var m := log(1.0 + 12.0 * sqrt(pw))
+				var d := m - prev[i]
+				prev[i] = m
+				e += pw
+				if d > 0.0:
+					if i < lo_end:
+						fl += d
+					elif i < mid_end:
+						fm += d
+					else:
+						fh += d
+				if i >= lo_end and i < mid_end:
+					bd += pw
+					cs += d * i if d > 0.0 else 0.0
+					ct += maxf(d, 0.0)
+			var t := f + u - a
+			if t >= 0 and t < b - a:
+				res[0][t] = fl / lo_end
+				res[1][t] = fm / (mid_end - lo_end)
+				res[2][t] = fh / (half - mid_end)
+				res[3][t] = e
+				res[4][t] = bd
+				res[5][t] = cs / ct
+		f += 2
+	_m.lock()
+	_out[job] = res
+	_m.unlock()
+
+func time_of(f: float) -> float:
+	return f * dt + LAG     # une attaque ressort quand elle atteint le centre de la fenêtre
+
+func novelty() -> PackedFloat32Array:
+	var v := PackedFloat32Array()
+	v.resize(frames)
+	for i in frames:
+		v[i] = low[i] * 1.3 + mid[i] + high[i] * 0.6
+	# retire la moyenne locale
+	var o := PackedFloat32Array()
+	o.resize(frames)
+	var sum := 0.0
+	var w := 20
+	for i in mini(w, frames):
+		sum += v[i]
+	for i in frames:
+		if i + w < frames:
+			sum += v[i + w]
+		if i - w - 1 >= 0:
+			sum -= v[i - w - 1]
+		o[i] = maxf(0.0, v[i] - sum / (2 * w + 1) * 1.05)
+	return o
+
+func _mag(v: PackedFloat32Array, f: float) -> Vector2:
+	var c := cos(TAU * f * dt)
+	var s := sin(TAU * f * dt)
+	var x := 1.0
+	var y := 0.0
+	var a := 0.0
+	var b := 0.0
+	for i in v.size():
+		a += v[i] * x
+		b += v[i] * y
+		var nx := x * c - y * s
+		y = x * s + y * c
+		x = nx
+	return Vector2(a, b)
+
+var _tv := PackedFloat32Array()
+var _tr := PackedFloat32Array()
+var _tf := PackedFloat32Array()
+func _tempo_job(i: int) -> void:
+	var f := _tf[i] / 60.0
+	var s := _mag(_tv, f).length() + 0.9 * _mag(_tv, f * 2.0).length() + 0.5 * _mag(_tv, f * 4.0).length()
+	_tr[i] = s
+
+func _scan(from: float, to: float, step: float, prior: bool) -> float:
+	_tf.clear()
+	var b := from
+	while b <= to:
+		_tf.append(b)
+		b += step
+	_tr.resize(_tf.size())
+	WorkerThreadPool.wait_for_group_task_completion(WorkerThreadPool.add_group_task(_tempo_job, _tf.size()))
+	var best := 0
+	var bs := -1.0
+	for i in _tf.size():
+		var s := _tr[i] * (exp(-0.5 * pow(log(_tf[i] / 138.0) / log(2.0) / 0.55, 2.0)) if prior else 1.0)
+		if s > bs:
+			bs = s
+			best = i
+	return _tf[best]
+
+func find_tempo() -> void:
+	var v := novelty()
+	_tv = v
+	var res := clampf(20.0 / maxf(length, 20.0), 0.12, 0.5)
+	bpm = _scan(72.0, 200.0, res, true)
+	bpm = _scan(bpm - res, bpm + res, res / 20.0, false)
+	if absf(bpm - roundf(bpm)) < 0.06:
+		bpm = roundf(bpm)
+	elif absf(bpm * 2.0 - roundf(bpm * 2.0)) < 0.05:
+		bpm = roundf(bpm * 2.0) / 2.0
+	var sum := 0.0
+	for x in v:
+		sum += x
+	var m := _mag(v, bpm / 60.0 * 4.0)
+	confidence = maxf(m.length(), maxf(_mag(v, bpm / 60.0 * 2.0).length(), _mag(v, bpm / 60.0).length())) / maxf(sum, 0.001)
+	# calage : peigne sur les basses et l'ensemble
+	var spb := 60.0 / bpm
+	var bs := -1.0
+	for k in 96:
+		var ph := spb * k / 96.0
+		var s := 0.0
+		var t := ph
+		while t < length:
+			var i := int((t - LAG) / dt)
+			if i >= 1 and i < frames - 1:
+				var q := (t - LAG) / dt - i
+				s += (low[i] * (1.0 - q) + low[i + 1] * q) * 2.0 + v[i] * (1.0 - q) + v[i + 1] * q
+			t += spb
+		if s > bs:
+			bs = s
+			phase = ph
+	# premier temps de la mesure : là où les changements d'énergie sont les plus nets
+	var score := [0.0, 0.0, 0.0, 0.0]
+	var n := int((length - phase) / spb)
+	for b in range(4, n - 4):
+		var d := _avg(energy, phase + b * spb, phase + (b + 4) * spb) - _avg(energy, phase + (b - 4) * spb, phase + b * spb)
+		score[b % 4] += maxf(d, 0.0) ** 1.5 + 0.02 * _peak(low, phase + b * spb)
+	phase += score.find(score.max()) * spb
+	while phase - 4 * spb >= 0.0:
+		phase -= 4 * spb
+
+func _avg(a: PackedFloat32Array, t0: float, t1: float) -> float:
+	var i0 := clampi(int(t0 / dt), 0, frames)
+	var i1 := clampi(int(t1 / dt), 0, frames)
+	var s := 0.0
+	for i in range(i0, i1):
+		s += a[i]
+	return s / maxi(1, i1 - i0)
+
+func _peak(a: PackedFloat32Array, t: float, w := 0.026) -> float:
+	var m := 0.0
+	for i in range(maxi(0, int((t - LAG - w) / dt)), mini(frames, int((t - LAG + w) / dt) + 1)):
+		m = maxf(m, a[i])
+	return m
+
+## Sections de 8 ou 16 temps classées par énergie ; `beats` = instants des temps, `kiai` = passages forts imposés.
+func sections(beats: Array, kiai: Array = []) -> Array:
+	var raw := []
+	var step := 16
+	for b in range(0, beats.size(), step):
+		var t0: float = beats[b]
+		var t1: float = beats[mini(b + step, beats.size() - 1)]
+		if t1 - t0 < 0.5:
+			continue
+		raw.append([t0, sqrt(_avg(energy, t0, t1)) + 0.0001, _avg(low, t0, t1)])
+	if raw.is_empty():
+		return [{"t": 0.0, "name": "", "intensity": 0.6}]
+	var es := raw.map(func(r): return r[1])
+	es.sort()
+	var hi: float = es[int(es.size() * 0.85)]
+	var lo: float = es[int(es.size() * 0.1)]
+	var out := []
+	var held := 0
+	for r in raw:
+		var x: float = clampf((r[1] - lo) / maxf(hi - lo, hi * 0.12), 0.0, 1.0)
+		var c := 1.0 if x > 0.72 else (0.62 if x > 0.35 else 0.3)
+		for k in kiai:
+			if r[0] >= k[0] - 0.3 and r[0] < k[1] - 0.3:
+				c = 1.0
+		if out.is_empty() or out[-1].intensity != c or held >= 2:
+			var n: String = {1.0: "DROP", 0.62: "Montée", 0.3: "Calme"}[c]
+			if not out.is_empty() and out[-1].intensity == c:
+				n = ""
+			out.append({"t": r[0], "intensity": c, "name": n})
+			held = 0
+		else:
+			held += 1
+	if out[0].t > 0.0:
+		out[0].t = 0.0
+	out[0].name = ""
+	return out
+
+## Attaques jouables : [temps, force, grave, centre spectral, position dans le temps]
+func onsets() -> Array:
+	var v := novelty()
+	var spb := 60.0 / bpm
+	var out := []
+	var loc := PackedFloat32Array()
+	loc.resize(frames)
+	var sum := 0.0
+	var w := int(2.5 / dt)
+	for i in mini(w, frames):
+		sum += v[i]
+	for i in frames:
+		if i + w < frames:
+			sum += v[i + w]
+		if i - w - 1 >= 0:
+			sum -= v[i - w - 1]
+		loc[i] = sum / (2 * w + 1) + 0.004
+	if confidence > 0.09:
+		var g := 0
+		while true:
+			var t := phase + g * spb / 4.0
+			if t > length - 0.4:
+				break
+			var i := clampi(int(roundf((t - LAG) / dt)), 0, frames - 1)
+			var s := _peak(v, t, minf(0.028, spb / 10.0)) / loc[i]
+			if s > 1.2 and t > 0.05:
+				out.append([t, s * [1.5, 0.92, 1.2, 0.92][g % 4], _peak(low, t), centro[mini(i + 1, frames - 1)], g % 16, g])
+			g += 1
+	else:
+		# tempo flottant : on suit directement les attaques
+		for i in range(2, frames - 2):
+			if v[i] > v[i - 1] and v[i] >= v[i + 1] and v[i] > loc[i] * 2.0 and v[i] >= v[i - 2] and v[i] >= v[i + 2]:
+				out.append([time_of(i), v[i] / loc[i], low[i], centro[i], 0, out.size() * 2])
+	return out
+
+## Motifs de quatre à huit notes : roulements, escaliers brisés, trilles, balancements.
+const PATTERNS := [[0, 2, 1, 3], [3, 1, 2, 0], [0, 3, 1, 2], [2, 0, 3, 1], [0, 2, 0, 3, 1, 3, 1, 2], [1, 3, 0, 2, 3, 1, 2, 0], [0, 1, 2, 3, 1, 3, 0, 2], [3, 2, 1, 0, 2, 0, 3, 1], [0, 2, 0, 2, 1, 3, 1, 3], [3, 0, 2, 0, 3, 1, 2, 1]]
+
+func chart(on: Array, secs: Array, gates: Array, gap: float, level: float, doubles: int, easy: bool) -> Array:
+	var spb := 60.0 / bpm
+	var order := on.filter(func(o):
+		for g in gates:
+			if o[0] > g - spb * 0.6 and o[0] < g + spb * 1.9:
+				return false
+		var c := 0.6
+		for s in secs:
+			if s.t <= o[0] + 0.02:
+				c = s.intensity
+		return o[1] >= level * (1.35 - 0.45 * c))
+	order.sort_custom(func(a, b): return a[1] > b[1])
+	# garde les attaques les plus fortes en respectant l'écart minimal
+	var cell := {}
+	var acc := []
+	for o in order:
+		var c := int(o[0] / gap)
+		var ok := true
+		for k in [c - 1, c, c + 1]:
+			if cell.has(k) and absf(cell[k] - o[0]) < gap - 0.006:
+				ok = false
+		if ok:
+			cell[c] = o[0]
+			acc.append(o)
+	acc.sort_custom(func(a, b): return a[0] < b[0])
+	var med := 1.0
+	var strong := 9.0
+	if acc.size() > 4:
+		var l := acc.map(func(o): return o[2])
+		l.sort()
+		med = l[int(l.size() * 0.7)]
+		l = acc.map(func(o): return o[1])
+		l.sort()
+		strong = l[int(l.size() * 0.62)]
+	# rythme de chaque mesure : deux mesures au même rythme, au même endroit de la phrase, partagent leur motif
+	var bars := {}
+	for o in acc:
+		var b := int(o[5]) / 16
+		bars[b] = bars.get(b, 0) | (1 << (int(o[5]) % 16))
+	var out := []
+	var busy := [-1.0, -1.0, -1.0, -1.0]
+	var hit_t := [-9.0, -9.0, -9.0, -9.0]
+	var seq := [0, 0, 0]       # trois dernières voies jouées, pour casser les escaliers
+	var last_t := -9.0
+	var since := 9
+	var bar := -1
+	var pat: Array = PATTERNS[0]
+	var step := 0
+	var held := -1
+	var held_end := -1.0
+	for i in acc.size():
+		var o: Array = acc[i]
+		var b := int(o[5]) / 16
+		if b != bar:
+			bar = b
+			step = 0
+			pat = PATTERNS[posmod(hash([bars[b], b % 4, (b / 8) % 3]), PATTERNS.size())]
+		var lane: int = pat[step % pat.size()]
+		step += 1
+		if o[0] > held_end:
+			held = -1
+		# pendant une tenue, l'autre main joue
+		if held >= 0 and lane / 2 == held / 2:
+			lane = (lane + 2) % 4
+		# évite de refrapper une voie qui vient de servir, accords compris
+		var pick := -1
+		var spare := -1
+		var dir := posmod(seq[2] - seq[1], 4)
+		var climbing: bool = dir % 2 == 1 and posmod(seq[1] - seq[0], 4) == dir
+		for q in [lane, (lane + 2) % 4, 3 - lane, (lane / 2) * 2 + 1 - lane % 2]:
+			if busy[q] > o[0] - 0.02 or (held >= 0 and q / 2 == held / 2):
+				continue
+			if o[0] - hit_t[q] < 0.17 or (hit_t[q] > last_t - 0.001 and o[0] - last_t < 0.25):
+				continue
+			if climbing and posmod(q - seq[2], 4) == dir:
+				spare = q     # quatrième marche : seulement faute de mieux
+				continue
+			pick = q
+			break
+		if pick < 0:
+			pick = spare
+		if pick < 0:
+			continue
+		seq = [seq[1], seq[2], pick]
+		lane = pick
+		var nx: float = acc[i + 1][0] if i + 1 < acc.size() else o[0] + spb * 2
+		var du := 0.0
+		since += 1
+		var e0 := _avg(body, o[0] + 0.03, o[0] + 0.12)
+		if since > (2 if easy else 1) and nx - o[0] >= spb * 0.95 and nx - o[0] > 0.42:
+			if _avg(body, o[0] + (nx - o[0]) * 0.5, o[0] + (nx - o[0]) * 0.75) > e0 * 0.4:
+				du = minf(nx - o[0] - maxf(0.17, spb * 0.25), spb * 4.0)
+		elif not easy and since > 7 and held < 0 and int(o[4]) % 4 == 0 and o[1] >= strong and _avg(body, o[0] + spb * 0.5, o[0] + spb * 1.8) > e0 * 0.45:
+			du = spb * 1.75
+			held = lane
+			held_end = o[0] + du
+		for g in gates:
+			if o[0] < g:
+				du = minf(du, g - o[0] - spb * 0.25)
+		du = minf(du, length - o[0] - 0.3)
+		if du < 0.28:
+			du = 0.0
+			if held == lane:
+				held = -1
+		else:
+			since = 0
+		out.append([snappedf(o[0], 0.0001), lane, snappedf(du, 0.0001)])
+		busy[lane] = o[0] + du + (0.1 if du > 0 else 0.0)
+		# accords : contretemps marqués (caisse claire), et temps forts dans les cartes denses
+		var snare: bool = int(o[4]) in [4, 12] and o[1] >= strong
+		var kick: bool = int(o[4]) % (8 if doubles < 2 else 4) == 0 and o[2] > med * 1.05
+		if doubles > 0 and not easy and (snare or kick):
+			var l2 := (lane + 2) % 4 if snare else 3 - lane
+			if busy[l2] <= o[0] - 0.02 and (held < 0 or l2 / 2 != held / 2) and o[0] - hit_t[l2] >= 0.17 and (hit_t[l2] < last_t - 0.001 or o[0] - last_t >= 0.25):
+				hit_t[l2] = o[0]
+				out.append([snappedf(o[0], 0.0001), l2, 0.0])
+				busy[l2] = o[0]
+		hit_t[lane] = o[0]
+		last_t = o[0]
+	return out
+
+## Morceau complet à partir de l'audio seul.
+func auto_song() -> Dictionary:
+	find_tempo()
+	var spb := 60.0 / bpm
+	var beats := []
+	var t := phase
+	while t < length:
+		beats.append(snappedf(t, 0.0001))
+		t += spb
+	var secs := sections(beats)
+	var gates := []
+	var prev := 0.0
+	for i in range(1, secs.size()):
+		var g: float = secs[i].t - 2.0 * spb
+		if g - prev > 13.0 and secs[i].t < length - 12.0 and g > 6.0:
+			gates.append(snappedf(g, 0.0001))
+			prev = g
+	var on := onsets()
+	return {"bpm": bpm, "beats": beats, "sections": secs, "gates": gates, "order": ["facile", "normal", "difficile"], "charts": {
+		"facile": {"soleil": chart(on, secs, gates, 0.42, 3.4, 0, true), "lune": chart(on, secs, gates, 0.32, 2.8, 0, true)},
+		"normal": {"soleil": chart(on, secs, gates, 0.23, 2.6, 0, false), "lune": chart(on, secs, gates, 0.185, 2.0, 1, false)},
+		"difficile": {"soleil": chart(on, secs, gates, 0.155, 1.9, 1, false), "lune": chart(on, secs, gates, 0.1, 1.35, 2, false)}}}
