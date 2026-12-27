@@ -27,7 +27,7 @@ export function valeur(etoiles, precis, plein, mu) {
   if (precis < 70 || etoiles <= 0) return 0;
   return 12 * Math.pow(Math.min(etoiles, 12), 1.9) * Math.pow((precis - 60) / 40, 2) * Math.min(1.5, mu) * (plein ? 1.05 : 1);
 }
-const COL = 's.joueur, j.pseudo, j.c1, j.c2, j.embleme, j.titre, s.score, s.precis, s.combo, s.rang, s.mods, s.plein, s.rejeu, s.cree';
+const COL = 's.joueur, j.pseudo, j.c1, j.c2, j.embleme, j.titre, s.score, s.precis, s.combo, s.rang, s.mods, s.plein, s.rejeu, s.points, s.cree';
 
 export const routes = {
   'POST /v1/scores': async ({ env, corps, moi }) => {

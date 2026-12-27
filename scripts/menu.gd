@@ -31,11 +31,11 @@ var status := ""
 var status_t := 0.0
 var kill_t := -9.0
 var real := 0.0
-const ROWS := ["Vitesse des notes", "Piste", "Touches", "Décalage général", "Calibrer le décalage", "Volume musique", "Volume des effets", "Effets visuels", "Mouvements et éclairs", "Affichage", "Langue / Language"]
-const GROUPS := {0: "Jeu", 5: "Son", 7: "Image", 10: "Langue"}      # première ligne de chaque groupe
-const HELP := ["Plus c’est rapide, plus les notes sont espacées et faciles à lire. F3 et F4 la changent en pleine partie.", "Lecture : de face, sobre et nette. Spectacle : en perspective, avec le décor.", "Les quatre voies, la bifurcation et la couronne.", "Si tu tapes juste mais que le jeu dit tôt ou tard, règle-le ici.", "Tape au rythme de vingt clics : le jeu trouve ton décalage tout seul.", "La musique, au menu et en jeu.", "Les sons du menu, des erreurs et des changements de côté.", "Légers : fond calme et meilleure fluidité. Complets : lueurs, rayons et particules.", "Doux : presque pas de secousses ni d’éclairs, conseillé si tu y es sensible.", "F11 marche partout dans le jeu.", "Tout le jeu change aussitôt."]
+const ROWS := ["Vitesse des notes", "Piste", "Touches", "Décalage général", "Calibrer le décalage", "Volume musique", "Volume des effets", "Effets visuels", "Mouvements et éclairs", "Affichage", "Classement en jeu", "Langue / Language"]
+const GROUPS := {0: "Jeu", 5: "Son", 7: "Image", 11: "Langue"}      # première ligne de chaque groupe
+const HELP := ["Plus c’est rapide, plus les notes sont espacées et faciles à lire. F3 et F4 la changent en pleine partie.", "Lecture : de face, sobre et nette. Spectacle : en perspective, avec le décor.", "Les quatre voies, la bifurcation et la couronne.", "Si tu tapes juste mais que le jeu dit tôt ou tard, règle-le ici.", "Tape au rythme de vingt clics : le jeu trouve ton décalage tout seul.", "La musique, au menu et en jeu.", "Les sons du menu, des erreurs et des changements de côté.", "Légers : fond calme et meilleure fluidité. Complets : lueurs, rayons et particules.", "Doux : presque pas de secousses ni d’éclairs, conseillé si tu y es sensible.", "F11 marche partout dans le jeu.", "Ta place face aux autres pendant que tu joues, en bas à gauche.", "Tout le jeu change aussitôt."]
 const SLIDE := {0: ["speed", 1, 12, 1], 3: ["offset", -200, 200, 5], 5: ["music", 0, 10, 1], 6: ["hits", 0, 10, 1]}
-const PICK := {1: ["track", "Spectacle", "Lecture"], 7: ["fx", "Légers", "Complets"], 8: ["motion", "Doux", "Forts"], 9: ["full", "Fenêtre", "Plein écran"], 10: ["lang", "Français", "English"]}
+const PICK := {1: ["track", "Spectacle", "Lecture"], 7: ["fx", "Légers", "Complets"], 8: ["motion", "Doux", "Forts"], 9: ["full", "Fenêtre", "Plein écran"], 10: ["board", "Masqué", "Affiché"], 11: ["lang", "Français", "English"]}
 const HOME := [["Jouer", "Choisis un morceau et une difficulté", ""], ["Communauté", "Maps des joueurs, classements, amis", "O"], ["Créer", "Fais ton propre niveau", "N"], ["Importer", "Cartes osu!, Quaver, StepMania ou musique", "I"], ["Réglages", "Vitesse, touches, son, image, langue", "Tab"], ["Quitter", "", "Échap"]]
 const LOTS := ["Tous", "Du jeu", "Importés", "Niveaux"]
 var lot := 0              # famille de morceaux affichée
@@ -206,7 +206,7 @@ func rows_of() -> Array:
 
 func _pick() -> void:
 	DisplayServer.file_dialog_show(Game.t("Choisir une musique"), OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
-		PackedStringArray([Game.t("*.mp3,*.ogg,*.wav;Musiques")]),
+		PackedStringArray([Game.t("*.mp3,*.ogg,*.wav,*.flac;Musiques")]),
 		func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): import_files(paths))
 
 func _accept() -> void:
@@ -370,7 +370,7 @@ func open_link(i: int) -> void:
 		OS.shell_open(LINKS[i][1])
 		return
 	DisplayServer.file_dialog_show(Game.t("Importer des musiques ou des cartes"), OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES,
-		PackedStringArray([Game.t("*.eclipse,*.osz,*.qp,*.zip,*.smzip,*.osu,*.qua,*.sm,*.ssc,*.mp3,*.ogg,*.wav;Musiques et cartes")]),
+		PackedStringArray([Game.t("*.eclipse,*.osz,*.qp,*.zip,*.smzip,*.osu,*.qua,*.sm,*.ssc,*.mp3,*.ogg,*.wav,*.flac;Musiques et cartes")]),
 		func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): import_files(paths))
 
 func change(r: int, d: int) -> void:
@@ -692,7 +692,7 @@ func _cross(d: int) -> void:
 # ------------------------------------------------ mise en scène
 func row_y(i: int) -> float:
 	if panel == 1:
-		return 246.0 + i * 57.0 + GROUPS.keys().filter(func(k): return k > 0 and k <= i).size() * 24.0
+		return 240.0 + i * 53.0 + GROUPS.keys().filter(func(k): return k > 0 and k <= i).size() * 24.0
 	return 330.0 + i * 96.0
 
 ## Place de l'astre, sa taille et sa phase selon l'écran.
@@ -817,7 +817,8 @@ func _draw_home() -> void:
 	tx(Game.light, 1340, 356, Game.fit(Game.light, nm, 28, 360), 28, fade(CHALK, 0.9))
 	tx(Game.bold, 1830, 356, "★ " + ("%.1f" % s.stats[s.order[diff]].star).replace(".", Game.dot()), 30, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
 	var b := Game.best(sel, diff)
-	tx(Game.light, 1340, 398, Game.t("Pas encore de record") if b.is_empty() else Game.t("Record %s, rang %s") % [Game.thousands(int(b.score)), b.rank], 26, fade(CHALK, 0.8))
+	tx(Game.light, 1340, 398, Game.t("Pas encore de record") if b.is_empty() else Game.t("Record %s") % Game.thousands(int(b.score)), 26, fade(CHALK, 0.8))
+	badge(Vector2(1812, 390), b.get("rank", ""), 18)
 	var w := chip(1340, 456, "C  " + Game.t("Jouer ce morceau"), true, go, true, 28)
 	chip(1340 + w + 14, 456, "‹", false, step.bind(-1), true, 28)
 	chip(1340 + w + 72, 456, "›", false, step.bind(1), true, 28)
@@ -840,9 +841,9 @@ func _draw_home() -> void:
 	tx(Game.light, 1340, 818, Game.t("Langue"), 26, fade(CHALK, 0.8))
 	var x := 1830.0
 	for k in [1, 0]:
-		var nl: String = PICK[10][k + 1]
+		var nl: String = PICK[11][k + 1]
 		x -= Game.bold.get_string_size(nl, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 28.0
-		chip(x, 820, nl, Game.opt.lang == k, func(): if Game.opt.lang != k: change(10, 1), true, 26)
+		chip(x, 820, nl, Game.opt.lang == k, func(): if Game.opt.lang != k: change(11, 1), true, 26)
 		x -= 12.0
 	if not (leaving and main.loading):
 		_foot([[Game.t("Flèches choisir, changer de morceau"), Callable()]], [])
@@ -895,7 +896,7 @@ func _draw_songs() -> void:
 			rk = str(Game.best(i, d).get("rank", rk))
 		var st := "★ %.1f" % hi if hi - lo < 0.05 else "★ %.1f à %.1f" % [lo, hi]
 		tx(mid, 612, y + 17, Game.t(st).replace(" à ", "–").replace(".", Game.dot()), 20, fade(c, 0.85), HORIZONTAL_ALIGNMENT_RIGHT)
-		tx(Game.bold, 612, y - 5, rk, 28, c, HORIZONTAL_ALIGNMENT_RIGHT)
+		badge(Vector2(596, y - 14), rk, 15, vis)
 		hot.append({"r": r, "f": (go if on else choose.bind(i))})
 	if view.is_empty():
 		tx(mid, 96, 380, Game.t("Aucun morceau trouvé"), 32, INK)
@@ -988,13 +989,19 @@ func _draw_right(s: Dictionary) -> void:
 		tx(Game.bold, x, 538, vals[k][1], Game.fit_size(Game.bold, vals[k][1], 32, 22, 130), CHALK if sp == 1.0 or k == 2 else GOLD)
 	draw_rect(Rect2(1340, 564, 490, 2), fade(CHALK, 0.22))
 	var b := Game.best(sel, diff)
+	var best_pp := Game.t("%d pp au mieux") % roundi(Game.pp(Game.star_of(sel, diff), 100.0, true, Game.opt.mods, Game.opt.rate)) if Game.gives_pp(sel, diff) and not Game.opt.auto else ""
 	if b.is_empty():
 		tx(Game.light, 1340, 616, Game.t("Pas encore de record"), 28, fade(CHALK, 0.8))
+		if best_pp != "":
+			tx(Game.bold, 1830, 616, best_pp, 26, fade(CHALK, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
 	else:
 		var old := Game.outdated(sel, b, diff)
 		tx(Game.light, 1340, 612, (Game.t("Ancienne carte") if s.kind == "perso" else Game.t("Ancien barème")) if old else Game.t("Record"), 26, fade(CHALK, 0.8))
-		tx(Game.bold, 1830, 616, Game.thousands(int(b.score)), 42, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
-		tx(Game.light, 1830, 650, Game.t("Rang %s, %s %%%s") % [b.rank, ("%.2f" % b.acc).replace(".", Game.dot()), "" if old or b.get("mods", "") == "" else ", " + b.mods], 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+		var sc := Game.thousands(int(b.score))
+		tx(Game.bold, 1830, 616, sc, 42, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+		badge(Vector2(1830 - Game.bold.get_string_size(sc, HORIZONTAL_ALIGNMENT_LEFT, -1, 42).x - 36, 602), b.rank, 20)
+		tx(Game.bold, 1340, 650, best_pp, 24, fade(CHALK, 0.9))
+		tx(Game.light, 1830, 650, Game.t("%s %%%s") % [("%.2f" % b.acc).replace(".", Game.dot()), "" if old or b.get("mods", "") == "" else ", " + b.mods], 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 	var m := Game.mods_text()
 	var line := "%s   ×%s" % [m, ("%.2f" % Game.mod_mult()).replace(".", Game.dot())] if m != "" else ""
 	if Game.opt.auto:
@@ -1029,12 +1036,12 @@ func _draw_settings() -> void:
 		if GROUPS.has(i):
 			tx(Game.bold, 90, y, Game.t(GROUPS[i]), 40, INK)
 			if i > 0:
-				draw_rect(Rect2(90, y - 53, 830, 2), fade(INK, 0.18))
+				draw_rect(Rect2(90, y - 50, 830, 2), fade(INK, 0.18))
 		tx(Game.bold if on else mid, 880, y, Game.t(ROWS[i]), 33, soft(0.0 if on else 0.12), HORIZONTAL_ALIGNMENT_RIGHT)
 		hot.append({"r": Rect2(300, y - 40, 600, 56), "f": func(): row = i, "row": i})
 		_side(true)
 		if GROUPS.has(i) and i > 0:
-			draw_rect(Rect2(1000, y - 53, 830, 2), fade(CHALK, 0.15))
+			draw_rect(Rect2(1000, y - 50, 830, 2), fade(CHALK, 0.15))
 		if SLIDE.has(i):
 			var q: Array = SLIDE[i]
 			var k: float = float(Game.opt[q[0]] - q[1]) / (q[2] - q[1])
@@ -1069,7 +1076,7 @@ func _draw_keys() -> void:
 
 func _draw_import() -> void:
 	tx(Game.bold, 90, 150, Game.t("Importer"), 84, INK)
-	for q in [[290, Game.t("Cartes 4 touches"), ".osz   .qp   .zip   .sm", Game.t("Notes d’origine, décor automatique")], [440, Game.t("Musique seule"), ".mp3   .ogg   .wav", Game.t("Une carte est créée pour toi")], [590, Game.t("Niveaux ÉCLIPSE"), ".eclipse", Game.t("Reçus d’un autre joueur")]]:
+	for q in [[290, Game.t("Cartes 4 touches"), ".osz   .qp   .zip   .sm", Game.t("Notes d’origine, décor automatique")], [440, Game.t("Musique seule"), ".mp3   .ogg   .wav   .flac", Game.t("Une carte est créée pour toi")], [590, Game.t("Niveaux ÉCLIPSE"), ".eclipse", Game.t("Reçus d’un autre joueur")]]:
 		tx(Game.bold, 90, q[0], q[1], 40, INK)
 		tx(Game.bold, 90, q[0] + 46, q[2], 30, INK)
 		tx(mid, 90, q[0] + 86, q[3], 26, soft())

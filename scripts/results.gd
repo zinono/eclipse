@@ -26,7 +26,7 @@ func _ready() -> void:
 			Reseau.after(self, Reseau.submit.bind(r), func(q):
 				if q.ok:
 					net = str(int(q.d.place))
-					net_won = Game.t("+%d points") % int(q.d.gain) if int(q.d.get("gain", 0)) > 0 else ""
+					net_won = Game.t("+%d pp au total") % int(q.d.gain) if int(q.d.get("gain", 0)) > 0 else ""
 				else:
 					net = Game.t("en attente") if q.get("garde", false) else Reseau.text(q.e))
 	if not r.dead:
@@ -119,6 +119,14 @@ func _draw() -> void:
 		if not net.is_valid_int():
 			tx(Game.light, 1340, 590, Game.fit(Game.light, net, 26, 490), 26, fade(CHALK, 0.85))
 		tx(Game.bold, 1830, 590, net_won, 28, GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	if not r.dead and not r.practice and not r.auto and r.rejeu == "":
+		var y := 548.0 if net == "" else 652.0
+		if Game.gives_pp(r.song, r.diff):
+			var n: int = r.counts[0] + r.counts[1] + r.counts[2] + r.counts[3]
+			var v := Game.pp(Game.star_of(r.song, r.diff), snappedf(r.acc, 0.01), r.counts[3] == 0 and r.combo == n, r.modlist, r.rate)
+			pair(1340, 1830, y, Game.t("Cette partie"), "%d pp" % roundi(v * k), true, 44)
+		else:
+			tx(Game.light, 1340, y, Game.t("Carte importée : pas de pp"), 26, fade(CHALK, 0.7))
 	_side(false)
 	if not prog.is_empty():
 		var l: Array = PRO.level(Game.prog.xp)
@@ -135,7 +143,7 @@ func _draw() -> void:
 	# le rang est gravé sur l'astre
 	if not r.dead:
 		var e := smoothstep(0.45, 0.8, a)
-		draw_string(Game.bold, Vector2(660, 392 - 24 * (1.0 - e)), r.rank, HORIZONTAL_ALIGNMENT_CENTER, 600, 230, fade(CHALK if phase_of() > 0.0 else INK, e))
+		draw_string(Game.bold, Vector2(660, 392 - 24 * (1.0 - e)), r.rank, HORIZONTAL_ALIGNMENT_CENTER, 600, 230, fade(Game.rank_color(r.rank) if phase_of() > 0.0 else Game.rank_color(r.rank).darkened(0.42), e))
 	both(Game.bold, Vector2(960, 752), Game.thousands(int(r.score * k)), 150)
 	var tag := Game.t("Démo, score non enregistré") if r.auto else Game.t("Partie de %s") % r.rejeu if r.rejeu != "" else (Game.t("Entraînement, score non enregistré") if r.practice else (Game.t("Éteint à %d %%") % int(r.progress * 100) if r.dead else (Game.t("Nouveau record") if record else "")))
 	if r.full:

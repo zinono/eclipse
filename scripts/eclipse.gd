@@ -158,6 +158,16 @@ func chip(x: float, y: float, s: String, on: bool, f: Callable, night := false, 
 	hot.append({"r": r.grow(4), "f": f})
 	return w
 
+## Rang : pastille à la couleur du rang, cernée de sombre, lisible au jour comme à la nuit.
+func badge(p: Vector2, r: String, size := 17.0, a := 1.0) -> void:
+	if r == "" or r == "—":
+		return
+	var c := fade(Game.rank_color(r), a)
+	draw_circle(p, size, fade(Color("140a12"), a), true, -1, true)
+	draw_circle(p, size - 2.5, c, true, -1, true)
+	var z := int(size * 1.3)
+	draw_string(Game.bold, p + Vector2(-size * 2.0, z * 0.36), r, HORIZONTAL_ALIGNMENT_CENTER, size * 4.0, z, fade(Color("140a12"), a))
+
 ## Touche à côté d'un texte.
 func keycap(x: float, y: float, s: String, night := false, size := 22) -> float:
 	var c := CHALK if night else INK

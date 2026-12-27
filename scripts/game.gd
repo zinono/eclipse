@@ -22,7 +22,7 @@ const SORTS := ["Titre", "Récents", "Difficulté", "BPM", "Record"]
 const ANGLAIS := preload("res://scripts/anglais.gd")
 const BAREME := 3            # version du calcul des scores
 
-var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
+var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "board": 1, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
 var song_offsets := {}
 var practice := 0
 var held := {}               # réglages mis de côté pendant un essai depuis l'éditeur
@@ -265,6 +265,40 @@ func fit(f: Font, s: String, size: int, w: float) -> String:
 	while s.length() > 1 and f.get_string_size(s + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > w:
 		s = s.left(-1)
 	return s.strip_edges() + "…"
+
+## Rangs : du meilleur au moins bon, avec leur seuil et leur couleur.
+const RANKS := [["S", 96.0, "ffce4a"], ["A", 90.0, "5fdc7f"], ["B", 80.0, "56aefc"], ["C", 70.0, "c58bff"], ["D", 0.0, "ff6472"]]
+
+func rank_of(acc: float) -> String:
+	for q in RANKS:
+		if acc >= q[1]:
+			return q[0]
+	return "D"
+
+func rank_color(r: String) -> Color:
+	for q in RANKS:
+		if q[0] == r:
+			return Color(q[2])
+	return Color("fff1df")
+
+## Points d'une partie, comme les compte le serveur (`valeur` dans serveur/src/scores.js).
+func pp(star: float, acc: float, full: bool, mods: Array, rate: int) -> float:
+	star *= pow(rate / 100.0, 0.92)
+	if acc < 70.0 or star <= 0.0 or "AT" in mods:
+		return 0.0
+	var m := 1.0
+	for q in MODS:
+		if q[0] in mods:
+			m *= q[3]
+	return 12.0 * pow(minf(star, 12.0), 1.9) * pow((acc - 60.0) / 40.0, 2.0) * minf(1.5, m) * (1.05 if full else 1.0)
+
+## Seules les cartes du jeu et de la communauté donnent des points.
+func gives_pp(song: int, diff: int) -> bool:
+	var s: Dictionary = songs[song]
+	return s.kind == "original" or (s.kind == "perso" and s.get("enligne", false))
+
+func star_of(song: int, diff: int) -> float:
+	return songs[song].stats[songs[song].order[diff]].star
 
 func bpm_text(b: float) -> String:
 	return ("%.1f" % b).trim_suffix(".0").replace(".", dot())

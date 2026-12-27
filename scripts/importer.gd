@@ -3,7 +3,8 @@ extends Node
 signal progress(text)
 signal done(ids, report)
 const DIR := "user://morceaux"
-const AUDIO := ["mp3", "ogg", "wav"]
+const AUDIO := ["mp3", "ogg", "wav", "flac"]
+const FLAC := preload("res://scripts/flac.gd")
 var bad_tempo := 0
 const NIVEAU := preload("res://scripts/niveau.gd")
 var mode := ""               # "auto" ou "vide" : une musique devient un niveau modifiable
@@ -105,7 +106,7 @@ func import_path(p: String) -> Dictionary:
 		if z.open(p) != OK:
 			return {"ids": [], "errors": [p.get_file() + Game.t(" : archive illisible")]}
 		for f in z.get_files():
-			if f.get_extension().to_lower() in ["osu", "qua", "sm", "ssc", "mp3", "ogg", "wav", "jpg", "jpeg", "png"]:
+			if f.get_extension().to_lower() in ["osu", "qua", "sm", "ssc", "mp3", "ogg", "wav", "flac", "jpg", "jpeg", "png"]:
 				files[f] = [z, f]     # lu seulement au moment voulu : les packs peuvent être énormes
 	elif ext == "eclipse":
 		return _receive(p)
@@ -157,7 +158,11 @@ func import_path(p: String) -> Dictionary:
 			continue
 		_tell(Game.t("Mise en scène de ") + g[0].title)
 		var bytes := _bytes(files[af])
-		var stream := decode(af.get_extension().to_lower(), bytes)
+		var kind: String = af.get_extension().to_lower()
+		if FLAC.start_of(bytes) >= 0:
+			bytes = FLAC.new().to_wav(bytes)
+			kind = "wav"
+		var stream := decode(kind, bytes)
 		if stream == null:
 			errors.append(g[0].title + Game.t(" : audio illisible"))
 			continue
@@ -181,10 +186,16 @@ func import_path(p: String) -> Dictionary:
 		var art := _find(files, g[0].dir, g[0].art) if g[0].art != "" else ""
 		if art != "":
 			pal = palette_from(_bytes(files[art]), art.get_extension().to_lower())
-		ids.append(_store(s, an, af.get_extension().to_lower(), bytes, pal, g[0].preview))
+		ids.append(_store(s, an, kind, bytes, pal, g[0].preview))
 	return {"ids": ids, "errors": errors}
 
 func _auto(title: String, ext: String, bytes: PackedByteArray, src: String) -> Dictionary:
+	if FLAC.start_of(bytes) >= 0:     # gardé en wav : le jeu ne sait pas lire le FLAC directement
+		var fl := FLAC.new()
+		bytes = fl.to_wav(bytes)
+		ext = "wav"
+		if fl.tags.get("TITLE", "") != "":
+			title = ("%s - " % fl.tags.ARTIST if fl.tags.get("ARTIST", "") != "" else "") + fl.tags.TITLE
 	var stream := decode(ext, bytes)
 	if stream == null or stream.get_length() < 8.0:
 		return {"ids": [], "errors": [src + (Game.t(" : audio illisible") if stream == null else Game.t(" : morceau trop court"))]}
@@ -309,7 +320,7 @@ func _list(root: String, rel: String, out: Dictionary, depth: int) -> void:
 	if d == null:
 		return
 	for f in d.get_files():
-		if f.get_extension().to_lower() in ["osu", "qua", "sm", "ssc", "mp3", "ogg", "wav", "jpg", "jpeg", "png"]:
+		if f.get_extension().to_lower() in ["osu", "qua", "sm", "ssc", "mp3", "ogg", "wav", "flac", "jpg", "jpeg", "png"]:
 			out[rel.path_join(f)] = root.path_join(rel).path_join(f)
 	if depth < 2:
 		for s in d.get_directories():

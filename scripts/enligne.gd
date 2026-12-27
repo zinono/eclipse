@@ -843,13 +843,16 @@ func _row(i: int, y: float, a: float) -> void:
 	tx(Game.bold, 150, y + 8, str(i + 1), 40, c, HORIZONTAL_ALIGNMENT_RIGHT)
 	BLASON.draw(self, Vector2(196, y - 4), 30, int(x.embleme), fade(BLASON.col(x.c1), a), fade(BLASON.col(x.c2), a))
 	tx(Game.bold if on or me else mid, 244, y, str(x.pseudo) + (Game.t(" (toi)") if me else ""), 34, c)
-	tx(mid, 244, y + 30, Game.t(str(x.get("titre", ""))) if tab != "scores" else "%s  %s" % [x.rang, x.mods], 24, c)
+	if tab == "scores":
+		badge(Vector2(257, y + 22), str(x.rang), 14, a)
+	tx(mid, 244 if tab != "scores" else 280, y + 30, Game.t(str(x.get("titre", ""))) if tab != "scores" else str(x.mods), 24, c)
 	if tab == "classement":
-		tx(Game.bold, 870, y, Game.thousands(int(x.points)), 36, c, HORIZONTAL_ALIGNMENT_RIGHT)
+		tx(Game.bold, 870, y, Game.thousands(int(x.points)) + " pp", 36, c, HORIZONTAL_ALIGNMENT_RIGHT)
 		tx(mid, 870, y + 30, Game.t("niveau %d") % PRO.level(int(x.xp))[0], 24, c, HORIZONTAL_ALIGNMENT_RIGHT)
 	else:
 		tx(Game.bold, 870, y, Game.thousands(int(x.score)), 36, c, HORIZONTAL_ALIGNMENT_RIGHT)
-		tx(mid, 870, y + 30, (Game.t("%.2f %%") % float(x.precis)).replace(".", Game.dot()), 24, c, HORIZONTAL_ALIGNMENT_RIGHT)
+		var won := roundi(float(x.get("points", 0)))
+		tx(mid, 870, y + 30, ("%d pp   " % won if won > 0 else "") + (Game.t("%.2f %%") % float(x.precis)).replace(".", Game.dot()), 24, c, HORIZONTAL_ALIGNMENT_RIGHT)
 
 func _n(v: float) -> String:
 	return ("%.1f" % v).replace(".", Game.dot())
@@ -932,9 +935,9 @@ func _draw_player() -> void:
 			break
 		var f := find(str(s.carte))
 		var nm := "%s, %s" % [Game.songs[f[0]].title, Game.diff_name(f[0], f[1])] if not f.is_empty() else (Game.t("Une map que tu n’as pas") if str(s.carte).begins_with("c:") else Game.t("Une carte importée"))
-		tx(Game.bold, 1040, y, s.rang, 28, GOLD)
-		tx(Game.light, 1080, y, Game.fit(Game.light, nm, 27, 470), 27, CHALK)
-		tx(Game.light, 1830, y, "%s  %s" % [(Game.t("%.2f %%") % float(s.precis)).replace(".", Game.dot()), s.mods], 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+		badge(Vector2(1053, y - 10), str(s.rang), 15)
+		tx(Game.light, 1080, y, Game.fit(Game.light, nm, 27, 420), 27, CHALK)
+		tx(Game.light, 1830, y, ("%d pp   " % roundi(float(s.points)) if float(s.get("points", 0)) >= 0.5 else "") + "%s  %s" % [(Game.t("%.2f %%") % float(s.precis)).replace(".", Game.dot()), s.mods], 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 		if not f.is_empty():
 			hot.append({"r": Rect2(1036, y - 32, 800, 42), "f": func(): st.song = f[0]; st.diff = f[1]; tab = "scores"; load_tab()})
 		y += 44
@@ -951,7 +954,7 @@ func _card(j: Dictionary, x: float, night: bool) -> float:
 	draw_rect(Rect2(x + 330, 330, 400, 12), fade(c, 0.25))
 	draw_rect(Rect2(x + 330, 330, 400.0 * l[1] / l[2], 12), GOLD if night else c)
 	var y := 416.0
-	var bits := [Game.t("%s point" if int(j.points) == 1 or (int(j.points) == 0 and Game.opt.lang == 0) else "%s points") % Game.thousands(int(j.points)), Game.nb(int(j.parties), "%d partie", "%d parties"), Game.t("%d succès") % j.get("succes", []).size()]
+	var bits := [Game.thousands(int(j.points)) + " pp", Game.nb(int(j.parties), "%d partie", "%d parties"), Game.t("%d succès") % j.get("succes", []).size()]
 	if int(j.get("place", 0)) > 0:
 		bits.push_front(Game.t("Place %d") % int(j.place))
 	tx(Game.bold, x, y, "   ".join(bits), 28, c)

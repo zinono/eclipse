@@ -73,6 +73,10 @@ func _ready() -> void:
 	ok(not res.dead and res.trace.length() > 100, "partie du robot : %s, enregistrement %d" % [res.counts, res.trace.length()])
 	r = await Reseau.submit(res)
 	ok(r.ok and int(r.d.place) >= 1, "score envoyé " + r.e)
+	var mine: float = Game.pp(Game.star_of(0, 1), snappedf(res.acc, 0.01), res.counts[3] == 0 and res.combo == res.counts.reduce(func(a, b): return a + b), res.modlist, res.rate)
+	ok(roundi(mine) == int(r.d.valeur) and mine > 1.0, "mêmes pp dans le jeu et au serveur : %.2f, %s" % [mine, r.d.valeur])
+	var lst := await Reseau.ask("GET", "/v1/scores?carte=" + Reseau.carte(0, 1).uri_encode())
+	ok(lst.ok and lst.d.scores.any(func(x): return roundi(x.points) == int(r.d.valeur)), "pp dans la liste des scores")
 	var rp: Dictionary = p.read_replay(res.trace)
 	ok(not rp.is_empty() and rp.empreinte == Game.chart_print(0, 1), "enregistrement lisible")
 	for fps in [60.0, 144.0, 37.0]:

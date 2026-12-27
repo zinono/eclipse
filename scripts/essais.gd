@@ -940,6 +940,49 @@ func panels() -> void:
 	develop()
 	get_tree().quit()
 
+## Classement et pp pendant la partie, dans les deux pistes, puis le bilan de chaque rang.
+func direct(lang: int) -> void:
+	Game.opt.lang = lang
+	Game.opt.rate = 100
+	Game.opt.mods = []
+	var noms := ["Astre", "UnPseudoTrèsTrèsLong", "Nova", "Kiwi", "Lune", "Orion", "Milo", "Vega"]
+	for k in 2:
+		Game.opt.track = 1 - k
+		Game.opt.fx = k
+		main.apply_fx()
+		var items := []
+		for i in noms.size():
+			items.append({"joueur": "j%d" % i, "pseudo": noms[i], "score": int(130000.0 / pow(i + 1, 1.7))})
+		main.board = {"key": Reseau.carte(0, 1), "t": Time.get_ticks_msec(), "items": items, "mine": 9000}
+		main.start_song(0, 1)
+		await launched()
+		var p = main.screen
+		check(p.rivals.size() == 9 and p.counts_pp, "rivaux %d" % p.rivals.size())
+		bot(p, 999.0)
+		while p.t < 9.0:
+			await get_tree().process_frame
+		await snap("d_debut_%d" % k)
+		while p.t < 24.0:
+			await get_tree().process_frame
+		await snap("d_milieu_%d" % k)
+		p.finished = true
+	var base := {"song": 0, "diff": 1, "guided": false, "score": 389250, "combo": 214, "counts": [301, 40, 9, 6], "dead": false, "mods": "", "modlist": [], "rate": 100, "trace": "", "rejeu": "", "crowns": 1, "transits": 0, "full": false, "moon": 62.0, "mean": 1.0, "mult": 1.0, "practice": false, "auto": false, "holds": [38, 2], "life": 80, "progress": 1.0, "deltas": PackedFloat32Array(range(350).map(func(_x): return randfn(0.001, 0.024)))}
+	for q in [["S", 97.4], ["A", 93.4], ["B", 84.0], ["C", 72.1], ["D", 61.0]]:
+		check(Game.rank_of(q[1]) == q[0], "seuil " + q[0])
+		var r := base.duplicate()
+		r.rank = q[0]
+		r.acc = q[1]
+		main.show_results(r)
+		await wait(2.2)
+		await snap("d_bilan_" + q[0])
+	for i in 5:
+		Game.scores["%s/%s" % [Game.songs[i % 3].id, Game.songs[i % 3].order[i % 3]]] = {"score": 412300, "rank": "SABCD"[i], "acc": 93.4, "combo": 120, "mods": "", "v": Game.BAREME}
+	main.show_menu()
+	await wait(1.6)
+	await snap("d_morceaux")
+	develop()
+	get_tree().quit(fails)
+
 ## Tous les écrans du menu, avec la bibliothèque du profil en cours.
 func menus() -> void:
 	Game.opt.lang = int(OS.get_cmdline_user_args()[2])
@@ -986,6 +1029,9 @@ func shots() -> void:
 	var i := int(a[2])
 	if a.size() > 3 and a[3] == "panneaux":
 		await panels()
+		return
+	if a.size() > 3 and a[3] == "direct":
+		await direct(int(a[2]))
 		return
 	if a.size() > 3 and a[3] == "menus":
 		await menus()

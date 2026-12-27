@@ -13,10 +13,70 @@ func near(a: Array, b: Array) -> bool:
 		if absf(a[i] - b[i]) > 0.001:
 			return false
 	return true
+## Chaque .flac du dossier doit rendre les échantillons du .wav de même nom.
+func flac(dir: String) -> void:
+	var FL = load("res://scripts/flac.gd")
+	for nm in DirAccess.get_files_at(dir):
+		if nm.get_extension() != "flac":
+			continue
+		var raw := FileAccess.get_file_as_bytes(dir.path_join(nm))
+		var src := FileAccess.get_file_as_bytes(dir.path_join(nm.get_basename() + ".wav"))
+		var d = FL.new()
+		var t0 := Time.get_ticks_msec()
+		var got: PackedByteArray = d.to_wav(raw)
+		var ms := Time.get_ticks_msec() - t0
+		if got.is_empty():
+			check(false, nm + " illisible")
+			continue
+		var ch := src.decode_u16(22)
+		var by := src.decode_u16(34) / 8
+		var at := 12
+		while src.slice(at, at + 4).get_string_from_ascii() != "data":
+			at += 8 + src.decode_u32(at + 4)
+		at += 8
+		var n := (src.size() - at) / (ch * by)
+		var st := maxi(1, src.decode_u32(24) / 48000)
+		var wrong := 0
+		var worst := 0
+		if st == 1:
+			for i in range(0, n, 1 if n < 700000 else 7):
+				for c in 2:
+					var p := at + (i * ch + mini(c, ch - 1)) * by
+					var v: int = src.decode_s16(p) if by == 2 else mini(((src[p] | src[p + 1] << 8 | src.decode_s8(p + 2) * 65536) + 128) >> 8, 32767)
+					var e: int = absi(v - got.decode_s16(44 + i * 4 + c * 2))
+					wrong += int(e > 0)
+					worst = maxi(worst, e)
+		var w := AudioStreamWAV.load_from_buffer(got)
+		check(wrong == 0 and got.size() == 44 + (n / st) * 4 and w != null and absf(w.get_length() - float(n) / src.decode_u32(24)) < 0.001, "%s : %d Hz %d bits %d voies, %.1f s en %d ms, %d faux (max %d)" % [nm, d.rate, d.bits, d.channels, w.get_length(), ms, wrong, worst])
+		if nm == "xvar.flac":
+			check(d.tags.get("TITLE") == "Été d’essai" and d.tags.get("ARTIST") == "Quelqu’un", "étiquettes %s" % d.tags)
+		# fichiers abîmés : refusés ou lus, jamais de plantage
+		if raw.size() < 300000:
+			seed(5)
+			for k in 12:
+				var x := raw.duplicate()
+				if k < 4:
+					x.resize(randi_range(5, raw.size() - 3))
+				else:
+					for z in 6:
+						x[randi_range(4, x.size() - 1)] = randi() % 256
+				FL.new().to_wav(x)
+	var r: Dictionary = Importer.import_path(dir.path_join("a16.flac"))
+	check(r.ids.size() == 1 and r.errors.is_empty(), "import d'un flac %s" % [r.errors])
+	Game.load_library()
+	if not r.ids.is_empty():
+		var i := Game.index_of(r.ids[0])
+		check(Game.songs[i].audio == "audio.wav" and absf(Game.stream_of(Game.songs[i]).get_length() - 12.0) < 0.01, "gardé en wav")
+	print("FLAC ", "OK" if fails == 0 else "ECHEC")
+	get_tree().quit(fails)
+
 func _ready() -> void:
 	var dir: String = OS.get_cmdline_user_args()[1]
 	var A = load("res://scripts/analyse.gd")
 	var part: String = OS.get_cmdline_user_args()[2] if OS.get_cmdline_user_args().size() > 2 else ""
+	if part == "flac":
+		flac(dir)
+		return
 	for id in Game.SONG_IDS if part == "" else ([] if part == "formats" else [part]):
 		var s: Dictionary = Game.songs[Game.index_of(id)]
 		var t0 := Time.get_ticks_msec()

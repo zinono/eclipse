@@ -308,10 +308,80 @@ func _ready() -> void:
 	hud.draw.connect(_hud)
 	add_child(hud)
 	if not simulated:
+		_load_board()
+	if not simulated:
 		var pa: Node2D = load("res://scripts/pause.gd").new()
 		pa.play = self
 		pa.main = main
 		add_child(pa)
+
+# ------------------------------------------------ classement et points en direct
+const BOARD_ROWS := 5
+var rivals: Array = []       # [{nom, score}] à battre
+var board_y := {}            # place affichée de chacun, pour les dépassements en douceur
+var counts_pp := false
+var star := 0.0
+
+## Une vraie partie, pas une démo, un essai, un entraînement ni une partie revue.
+func ranked() -> bool:
+	return not auto and practice == 0 and rejeu.is_empty() and essai.is_empty()
+
+func _load_board() -> void:
+	counts_pp = ranked() and Game.gives_pp(song_i, diff)
+	star = Game.star_of(song_i, diff)
+	if not ranked() or Game.opt.board == 0:
+		return
+	_rivals([], 0)
+	var key: String = Reseau.carte(song_i, diff)
+	if main.board.get("key", "") == key and Time.get_ticks_msec() - main.board.t < 90000:
+		_rivals(main.board.items, main.board.mine)
+	elif Reseau.open():
+		Reseau.after(self, Reseau.ask.bind("GET", "/v1/scores?carte=" + key.uri_encode()), func(r):
+			if r.ok:
+				var mine: int = int(r.d.mien.score) if r.d.get("mien") is Dictionary else 0
+				main.board = {"key": key, "t": Time.get_ticks_msec(), "items": r.d.scores, "mine": mine}
+				_rivals(r.d.scores, mine))
+
+func _rivals(items: Array, mine: int) -> void:
+	rivals = []
+	for x in items:
+		if str(x.joueur) != str(Reseau.joueur.get("id", "")):
+			rivals.append({"nom": str(x.pseudo), "score": int(x.score)})
+	var b := Game.best(song_i, diff)
+	if not b.is_empty() and not Game.outdated(song_i, b, diff):
+		mine = maxi(mine, int(b.score))
+	if mine > 0:
+		rivals.append({"nom": Game.t("Ton record"), "score": mine})
+	rivals.sort_custom(func(a, c): return a.score > c.score)
+
+func _draw_board(ink: Color) -> void:
+	if rivals.is_empty() or not ranked() or Game.opt.board == 0:
+		return
+	var me := 0
+	while me < rivals.size() and rivals[me].score > score:
+		me += 1
+	var n := rivals.size() + 1
+	# le premier, puis ceux qui m'entourent
+	var show := range(mini(n, BOARD_ROWS))
+	if n > BOARD_ROWS and me > 2:
+		var a := clampi(me - 2, 1, n - BOARD_ROWS + 1)
+		show = [0] + range(a, a + BOARD_ROWS - 1)
+	var seen_now := {}
+	for k in show.size():
+		var i: int = show[k]
+		var mine: bool = i == me
+		var x: Dictionary = {} if mine else rivals[i if i < me else i - 1]
+		var id: String = "" if mine else x.nom
+		var y: float = lerpf(board_y.get(id, float(k)), float(k), 0.16)
+		seen_now[id] = y
+		y = 742.0 + y * 44.0
+		var c := ink if mine or i < me else _a(ink, 0.6)
+		_pill(hud, Rect2(64, y - 29, 372, 40), _a(accent(), 0.34) if mine else Color(0.02, 0.02, 0.05, 0.64))
+		var f: Font = Game.bold if mine else Game.light
+		_text(hud, Game.bold, Vector2(108, y), str(i + 1), 24, Color("ffd166") if i == 0 else c, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(hud, f, Vector2(124, y), Game.fit(f, Game.t("Toi") if mine else x.nom, 24, 170), 24, c, HORIZONTAL_ALIGNMENT_LEFT)
+		_text(hud, f, Vector2(418, y), Game.thousands(roundi(shown_score) if mine else x.score), 24, c, HORIZONTAL_ALIGNMENT_RIGHT)
+	board_y = seen_now
 
 func crowned() -> bool:
 	return t < crown_until
@@ -726,10 +796,7 @@ func fire_crown() -> void:
 func result() -> Dictionary:
 	var n: int = maxi(1, total_hits)
 	var acc: float = 100.0 * (counts[0] + counts[1] * 0.7 + counts[2] * 0.35) / n
-	var rk := "D"
-	for p in [[70, "C"], [80, "B"], [90, "A"], [96, "S"]]:
-		if acc >= p[0]:
-			rk = p[1]
+	var rk := Game.rank_of(acc)
 	if dead:
 		rk = "—"
 	var m := 0.0
@@ -1295,7 +1362,17 @@ func _hud() -> void:
 	var ink := Color("fff4e6").lerp(Color("eafcff"), main.phase)
 	_text(hud, Game.bold, Vector2(1850, 116), Game.thousands(roundi(shown_score)), 68, ink, HORIZONTAL_ALIGNMENT_RIGHT)
 	var ac: float = 100.0 * (counts[0] + counts[1] * 0.7 + counts[2] * 0.35) / maxi(1, total_hits)
-	_text(hud, Game.light, Vector2(1850, 158), (Game.t("%.2f %%") % ac).replace(".", Game.dot()) if total_hits > 0 else Game.t("100 %"), 30, _a(ink, 0.75), HORIZONTAL_ALIGNMENT_RIGHT)
+	var at_s: String = (Game.t("%.2f %%") % ac).replace(".", Game.dot()) if total_hits > 0 else Game.t("100 %")
+	_text(hud, Game.light, Vector2(1850, 158), at_s, 30, _a(ink, 0.75), HORIZONTAL_ALIGNMENT_RIGHT)
+	# rang en cours, puis ce que vaudrait la partie en finissant à cette précision
+	var hx := 1850.0 - Game.light.get_string_size(at_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x - 18.0
+	var rk := Game.rank_of(ac) if total_hits > 0 else "S"
+	if counts_pp:
+		var ps := "%d pp" % roundi(Game.pp(star, ac if total_hits > 0 else 100.0, counts[3] == 0 and holds_broken == 0, Game.opt.mods, Game.opt.rate))
+		_text(hud, Game.bold, Vector2(hx, 158), ps, 30, ink, HORIZONTAL_ALIGNMENT_RIGHT)
+		hx -= Game.bold.get_string_size(ps, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 18.0
+	_text(hud, Game.bold, Vector2(hx, 158), rk, 34, Game.rank_color(rk), HORIZONTAL_ALIGNMENT_RIGHT)
+	_draw_board(ink)
 	var mu := side_mult() * (2.0 if crowned() else 1.0)
 	if mu > 1.0:
 		_text(hud, Game.bold, Vector2(1850, 212), "×" + ("%.1f" % mu).replace(".0", "").replace(".", Game.dot()), 44, accent(), HORIZONTAL_ALIGNMENT_RIGHT)

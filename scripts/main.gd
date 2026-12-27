@@ -69,6 +69,7 @@ var kick := 0.0
 var bass_slow := 0.0
 var env: Environment
 var online := {}              # où l'on était dans l'espace en ligne
+var board := {}              # derniers scores en ligne demandés par une partie
 var menu_at := 8              # écran du menu où revenir : 8 accueil, 0 morceaux
 var last_menu := -1           # morceau à montrer en revenant au menu
 

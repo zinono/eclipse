@@ -11,7 +11,7 @@ Langue : touche L dans le menu, ou dernière ligne des réglages (Tab).
 Touches : D F J K pour les notes, Espace aux bifurcations, Entrée pour la Couronne, Échap pour la pause.
 Tout se change dans les réglages (Tab). F11 : plein écran.
 Maintiens Retour arrière pour recommencer, F3 et F4 pour la vitesse des notes.
-Tu peux glisser des cartes osu!mania 4K, Quaver, StepMania ou une musique dans la fenêtre.
+Tu peux glisser des cartes osu!mania 4K, Quaver, StepMania ou une musique (mp3, ogg, wav, flac) dans la fenêtre.
 Éditeur de niveaux : E dans la liste des morceaux pour modifier, N pour en créer un, H pour l’aide.
 K crée un fichier .eclipse à envoyer : ton pote le glisse dans la fenêtre du jeu.
 
