@@ -22,7 +22,7 @@ const SORTS := ["Titre", "Récents", "Difficulté", "BPM", "Record"]
 const ANGLAIS := preload("res://scripts/anglais.gd")
 const BAREME := 3            # version du calcul des scores
 
-var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "menu_music": 1, "hud": {"0": {}, "1": {}}, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
+var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "menu_music": 1, "discord": 1, "hud": {"0": {}, "1": {}}, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
 var song_offsets := {}
 var practice := 0
 var held := {}               # réglages mis de côté pendant un essai depuis l'éditeur

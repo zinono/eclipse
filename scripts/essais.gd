@@ -143,7 +143,59 @@ func hud(dir := false) -> void:
 	develop()
 	get_tree().quit(fails)
 
+## Statut Discord, face à un faux Discord (outils/faux_discord.mjs) : `--ui discord <canal> <journal>`.
+func discord() -> void:
+	var a := OS.get_cmdline_user_args()
+	Game.opt.lang = 0
+	Game.opt.discord = 1
+	Reseau.adresse = "http://127.0.0.1:9"
+	var d = main.discord
+	d.pipes = [int(a[2])]
+	d.gap = 300
+	d.retry = 1500
+	main.menu_at = 8
+	main.show_menu()
+	Reseau.discord = "123456789012345678"
+	await launched()
+	await wait(3.0)
+	check(d.state == "relié", "relié : %s" % d.state)
+	var seen := func() -> Array:
+		return Array(FileAccess.get_file_as_string(a[3]).split("\n", false)).map(func(l): return JSON.parse_string(l))
+	var got: Array = seen.call()
+	check(got.size() == 2 and got[0].client_id == Reseau.discord and got[1].args.activity.details == "Dans les menus" and int(got[1].args.pid) == OS.get_process_id(), "menu %s" % [got])
+	main.start_song(0, 1)
+	await launched()
+	await wait(2.5)
+	got = seen.call()
+	var act: Dictionary = got[-1].args.activity
+	check(act.details == "Heure dorée" and act.state.begins_with("Normal · ★ 1,4") and act.timestamps.end - act.timestamps.start == 88, "partie %s" % [act])
+	var n := got.size()
+	await wait(3.0)
+	check(seen.call().size() == n, "rien d'envoyé quand rien ne change : %d puis %d" % [n, seen.call().size()])
+	main.screen._pause()
+	await wait(1.5)
+	act = seen.call()[-1].args.activity
+	check(act.state == "En pause" and not act.has("timestamps"), "pause")
+	Game.opt.discord = 0
+	await wait(1.2)
+	check(d.state == "" and seen.call()[-1].has("ferme"), "statut coupé, canal fermé")
+	Game.opt.discord = 1
+	await wait(1.5)
+	check(d.state == "relié", "remis")
+	d.pipes = [int(a[2]) + 1]     # canal absent : rien ne doit rester derrière
+	Game.opt.discord = 0
+	await wait(1.0)
+	Game.opt.discord = 1
+	await wait(2.0)
+	check(d.state == "", "sans Discord")
+	main.screen.finished = true
+	print("DISCORD ", "OK" if fails == 0 else "%d ECHEC(S)" % fails)
+	get_tree().quit(fails)
+
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has("discord"):
+		discord()
+		return
 	if OS.get_cmdline_user_args().has("hud"):
 		hud(OS.get_cmdline_user_args().has("--shots"))
 		return

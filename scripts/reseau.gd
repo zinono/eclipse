@@ -13,6 +13,7 @@ const ERREURS := {
 	"pas_a_toi": "Ce niveau appartient à un autre joueur", "retiree": "Ce niveau a été retiré", "deja": "Cette version est déjà en ligne", "trop": "Limite atteinte", "vide": "Écris quelque chose", "fichier": "Fichier refusé",
 	"autre_version": "Ta version du niveau n’est plus celle en ligne", "incoherent": "Score refusé", "valeur": "Demande refusée", "interdit": "Réservé aux modérateurs", "abime": "Fichier reçu abîmé", "differents": "Les deux mots de passe sont différents", "court": "Mot de passe : 8 caractères au moins"}
 var adresse := ""
+var discord := ""                # identifiant public du jeu chez Discord, pour le statut
 var liens: Array = []            # connexions proposées par le serveur : discord, google
 var jeton := ""
 var joueur := {}
@@ -23,6 +24,7 @@ func _ready() -> void:
 	var c = JSON.parse_string(FileAccess.get_file_as_string("res://serveur.json")) if FileAccess.file_exists("res://serveur.json") else null
 	if c is Dictionary:
 		adresse = _clean(c.get("adresse"))
+		discord = _digits(c.get("discord"))
 	var a := OS.get_cmdline_user_args()
 	var k := a.find("--serveur")
 	var tests := a.size() > 0
@@ -30,6 +32,8 @@ func _ready() -> void:
 		adresse = a[k + 1]
 	elif tests:
 		adresse = ""     # les essais ne touchent jamais le vrai serveur
+	if tests:
+		discord = ""
 	var d = JSON.parse_string(FileAccess.get_file_as_string(COMPTE)) if FileAccess.file_exists(COMPTE) else null
 	if d is Dictionary and d.get("jeton") is String and d.get("joueur") is Dictionary:
 		jeton = d.jeton
@@ -40,10 +44,15 @@ func _ready() -> void:
 		var n = JSON.parse_string(r.body.get_string_from_utf8()) if r.code == 200 else null
 		if n is Dictionary and _clean(n.get("adresse")) != "":
 			adresse = _clean(n.adresse)
+		if n is Dictionary and _digits(n.get("discord")) != "":
+			discord = _digits(n.discord)
 	await hello()
 
 func _clean(x) -> String:
 	return x.trim_suffix("/") if x is String and x.begins_with("https://") and x.length() < 200 else ""
+
+func _digits(x) -> String:
+	return x if x is String and x.length() > 10 and x.length() < 25 and x.is_valid_int() else ""
 
 func hello() -> void:
 	if adresse != "":

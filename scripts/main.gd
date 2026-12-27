@@ -71,6 +71,7 @@ var env: Environment
 var online := {}              # où l'on était dans l'espace en ligne
 var board := {}              # derniers scores en ligne demandés par une partie
 var menu_at := 8              # écran du menu où revenir : 8 accueil, 0 morceaux
+var discord: Node
 var panel_next := -1          # panneau du menu à rouvrir une seule fois
 var hush := -1.0              # 1 quand la musique du menu est coupée
 var last_menu := -1           # morceau à montrer en revenant au menu
@@ -137,6 +138,9 @@ func _ready() -> void:
 	veil.color = Color(0.05, 0.02, 0.06, 1)
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(veil)
+	discord = load("res://scripts/discord.gd").new()
+	discord.main = self
+	add_child(discord)
 	var args := OS.get_cmdline_user_args()
 	for q in ["originaux", "drops", "mondes", "verif", "reseau_essai", "recaler", "anglais_vues", "parties"]:     # outils du projet, absents du jeu distribué
 		if args.has("--" + q):
@@ -615,6 +619,8 @@ func _process(dt: float) -> void:
 	_poll_job()
 	_follow_speed(dt)
 	_hush(dt)
+	if Reseau.discord != "":
+		discord.id = Reseau.discord
 	phase = lerpf(phase, phase_to, 1.0 - exp(-dt * 5.0))
 	crown = lerpf(crown, crown_to, 1.0 - exp(-dt * 6.0))
 	intensity = lerpf(intensity, intensity_to, 1.0 - exp(-dt * 2.0))

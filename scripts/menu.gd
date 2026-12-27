@@ -31,11 +31,11 @@ var status := ""
 var status_t := 0.0
 var kill_t := -9.0
 var real := 0.0
-const ROWS := ["Vitesse des notes", "Piste", "Touches", "Décalage général", "Calibrer le décalage", "Volume musique", "Musique du menu", "Volume des effets", "Effets visuels", "Mouvements et éclairs", "Affichage", "HUD en jeu", "Langue / Language"]
-const GROUPS := {0: "Jeu", 5: "Son", 8: "Image", 12: "Langue"}      # première ligne de chaque groupe
-const HELP := ["Plus c’est rapide, plus les notes sont espacées et faciles à lire. F3 et F4 la changent en pleine partie.", "Lecture : de face, sobre et nette. Spectacle : en perspective, avec le décor.", "Les quatre voies, la bifurcation et la couronne.", "Si tu tapes juste mais que le jeu dit tôt ou tard, règle-le ici.", "Tape au rythme de vingt clics : le jeu trouve ton décalage tout seul.", "La musique, au menu et en jeu.", "Coupée : silence dans les menus, la musique ne joue qu’en partie. Touche S à l’accueil.", "Les sons du menu, des erreurs et des changements de côté.", "Légers : fond calme et meilleure fluidité. Complets : lueurs, rayons et particules.", "Doux : presque pas de secousses ni d’éclairs, conseillé si tu y es sensible.", "F11 marche partout dans le jeu.", "Score, pp, combo, classement… : place, agrandis ou masque chaque élément où tu veux.", "Tout le jeu change aussitôt."]
+const ROWS := ["Vitesse des notes", "Piste", "Touches", "Décalage général", "Calibrer le décalage", "Volume musique", "Musique du menu", "Volume des effets", "Effets visuels", "Mouvements et éclairs", "Affichage", "HUD en jeu", "Statut Discord", "Langue / Language"]
+const GROUPS := {0: "Jeu", 5: "Son", 8: "Image", 12: "Autre"}      # première ligne de chaque groupe
+const HELP := ["Plus c’est rapide, plus les notes sont espacées et faciles à lire. F3 et F4 la changent en pleine partie.", "Lecture : de face, sobre et nette. Spectacle : en perspective, avec le décor.", "Les quatre voies, la bifurcation et la couronne.", "Si tu tapes juste mais que le jeu dit tôt ou tard, règle-le ici.", "Tape au rythme de vingt clics : le jeu trouve ton décalage tout seul.", "La musique, au menu et en jeu.", "Coupée : silence dans les menus, la musique ne joue qu’en partie. Touche S à l’accueil.", "Les sons du menu, des erreurs et des changements de côté.", "Légers : fond calme et meilleure fluidité. Complets : lueurs, rayons et particules.", "Doux : presque pas de secousses ni d’éclairs, conseillé si tu y es sensible.", "F11 marche partout dans le jeu.", "Score, pp, combo, classement… : place, agrandis ou masque chaque élément où tu veux.", "Tes amis voient que tu joues à ÉCLIPSE et sur quel morceau, si Discord est ouvert sur ce PC.", "Tout le jeu change aussitôt."]
 const SLIDE := {0: ["speed", 1, 12, 1], 3: ["offset", -200, 200, 5], 5: ["music", 0, 10, 1], 7: ["hits", 0, 10, 1]}
-const PICK := {1: ["track", "Spectacle", "Lecture"], 6: ["menu_music", "Coupée", "Active"], 8: ["fx", "Légers", "Complets"], 9: ["motion", "Doux", "Forts"], 10: ["full", "Fenêtre", "Plein écran"], 12: ["lang", "Français", "English"]}
+const PICK := {1: ["track", "Spectacle", "Lecture"], 6: ["menu_music", "Coupée", "Active"], 8: ["fx", "Légers", "Complets"], 9: ["motion", "Doux", "Forts"], 10: ["full", "Fenêtre", "Plein écran"], 12: ["discord", "Caché", "Visible"], 13: ["lang", "Français", "English"]}
 const HOME := [["Jouer", "Choisis un morceau et une difficulté", ""], ["Communauté", "Maps des joueurs, classements, amis", "O"], ["Créer", "Fais ton propre niveau", "N"], ["Importer", "Cartes osu!, Quaver, StepMania ou musique", "I"], ["Réglages", "Vitesse, touches, son, image, langue", "Tab"], ["Quitter", "", "Échap"]]
 const LOTS := ["Tous", "Du jeu", "Importés", "Niveaux"]
 var lot := 0              # famille de morceaux affichée
@@ -714,7 +714,7 @@ func _cross(d: int) -> void:
 # ------------------------------------------------ mise en scène
 func row_y(i: int) -> float:
 	if panel == 1:
-		return 232.0 + i * 50.0 + GROUPS.keys().filter(func(k): return k > 0 and k <= i).size() * 24.0
+		return 232.0 + i * 47.0 + GROUPS.keys().filter(func(k): return k > 0 and k <= i).size() * 24.0
 	return 330.0 + i * 96.0
 
 ## Place de l'astre, sa taille et sa phase selon l'écran.
@@ -865,9 +865,9 @@ func _draw_home() -> void:
 	tx(Game.light, 1340, 818, Game.t("Langue"), 26, fade(CHALK, 0.8))
 	var x := 1830.0
 	for k in [1, 0]:
-		var nl: String = PICK[12][k + 1]
+		var nl: String = PICK[13][k + 1]
 		x -= Game.bold.get_string_size(nl, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 28.0
-		chip(x, 820, nl, Game.opt.lang == k, func(): if Game.opt.lang != k: change(12, 1), true, 26)
+		chip(x, 820, nl, Game.opt.lang == k, func(): if Game.opt.lang != k: change(13, 1), true, 26)
 		x -= 12.0
 	if not (leaving and main.loading):
 		_foot([[Game.t("Flèches choisir, changer de morceau"), Callable()]], [])
@@ -1060,12 +1060,12 @@ func _draw_settings() -> void:
 		if GROUPS.has(i):
 			tx(Game.bold, 90, y, Game.t(GROUPS[i]), 40, INK)
 			if i > 0:
-				draw_rect(Rect2(90, y - 48, 830, 2), fade(INK, 0.18))
+				draw_rect(Rect2(90, y - 46, 830, 2), fade(INK, 0.18))
 		tx(Game.bold if on else mid, 880, y, Game.t(ROWS[i]), 33, soft(0.0 if on else 0.12), HORIZONTAL_ALIGNMENT_RIGHT)
 		hot.append({"r": Rect2(300, y - 40, 600, 56), "f": func(): row = i, "row": i})
 		_side(true)
 		if GROUPS.has(i) and i > 0:
-			draw_rect(Rect2(1000, y - 48, 830, 2), fade(CHALK, 0.15))
+			draw_rect(Rect2(1000, y - 46, 830, 2), fade(CHALK, 0.15))
 		if SLIDE.has(i):
 			var q: Array = SLIDE[i]
 			var k: float = float(Game.opt[q[0]] - q[1]) / (q[2] - q[1])
