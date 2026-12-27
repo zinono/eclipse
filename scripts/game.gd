@@ -1,7 +1,7 @@
 extends Node
 ## Réglages, scores et ressources partagés.
 const SAVE := "user://eclipse.json"
-const SONG_IDS := ["heure_doree", "maree_de_minuit", "totalite"]
+const SONG_IDS := ["heure_doree", "maree_de_minuit", "totalite", "neon_perdu", "abysses", "petales", "solstice"]
 const DIFFS := ["facile", "normal", "difficile"]
 const DIFF_NAMES := ["Facile", "Normal", "Difficile"]
 const OLD_KEYS := [[KEY_D, KEY_F, KEY_J, KEY_K], [KEY_S, KEY_D, KEY_K, KEY_L], [KEY_LEFT, KEY_DOWN, KEY_UP, KEY_RIGHT]]
@@ -27,6 +27,7 @@ var song_offsets := {}
 var practice := 0
 var held := {}               # réglages mis de côté pendant un essai depuis l'éditeur
 var scores := {}
+var prog: Dictionary = load("res://scripts/progres.gd").empty()     # expérience et succès
 var songs: Array = []
 var last_song := 0
 var last_diff := 1
@@ -58,13 +59,19 @@ func _ready() -> void:
 				opt.pitch = PITCH_LINKED     # anciens réglages : le pitch suit désormais la vitesse
 			song_offsets = d.get("song_offsets", {})
 			scores = d.get("scores", {})
+			var pr = d.get("prog")
+			if pr is Dictionary:
+				for k in prog:
+					if pr.has(k):
+						prog[k] = int(pr[k]) if prog[k] is int else pr[k] if typeof(pr[k]) == typeof(prog[k]) else prog[k]
+				prog.defis = prog.defis.map(func(x): return int(x))
 			var la = d.get("last")
 			if la is Array and la.size() == 2 and index_of(str(la[0])) >= 0:
 				last_song = index_of(str(la[0]))
 				last_diff = clampi(int(la[1]), 0, songs[last_song].order.size() - 1)
 	opt.auto = false
 
-const NATIVE_COLORS := {"heure_doree": ["ff7a3d", "5fe6d2"], "maree_de_minuit": ["ff5c9a", "4db8ff"], "totalite": ["ff4a3d", "b79bff"]}
+const NATIVE_COLORS := {"heure_doree": ["ff7a3d", "5fe6d2"], "maree_de_minuit": ["ff5c9a", "4db8ff"], "totalite": ["ff4a3d", "b79bff"], "neon_perdu": ["ff6ad5", "35d6ff"], "abysses": ["ff9a3d", "2fd3b0"], "petales": ["ff9ec4", "a6f06b"], "solstice": ["ffc83d", "7a8bff"]}
 
 func load_library() -> void:
 	songs.clear()
@@ -184,6 +191,10 @@ func t(s: String) -> String:
 	return ANGLAIS.EN.get(s, s) if opt.lang == 1 else s
 
 ## Virgule ou point décimal.
+## Nombre accordé : nb(1, "%d partie", "%d parties").
+func nb(n: int, one: String, many: String) -> String:
+	return t(one if n == 1 or (n == 0 and opt.lang == 0) else many) % n
+
 func dot() -> String:
 	return "." if opt.lang == 1 else ","
 
@@ -268,7 +279,7 @@ func save() -> void:
 	if f:
 		var o := opt.duplicate()
 		o.merge(held, true)
-		f.store_string(JSON.stringify({"opt": o, "scores": scores, "song_offsets": song_offsets, "last": [songs[last_song].id, last_diff]}))
+		f.store_string(JSON.stringify({"opt": o, "scores": scores, "song_offsets": song_offsets, "prog": prog, "last": [songs[last_song].id, last_diff]}))
 
 ## Pistes séparées d'un morceau d'origine, ou de sa copie ; vide pour une musique seule.
 static func stems_of(s: Dictionary) -> String:
@@ -283,6 +294,13 @@ func outdated(song: int, b: Dictionary, diff: int) -> bool:
 ## Empreinte des notes d'une difficulté, pour les niveaux modifiables.
 func print_of(song: int, diff: int) -> String:
 	return songs[song].get("empreintes", {}).get(songs[song].order[diff], "")
+
+## Empreinte d'une carte, la même chez tous les joueurs qui ont les mêmes notes.
+func chart_print(song: int, diff: int) -> String:
+	if print_of(song, diff) != "":
+		return print_of(song, diff)
+	ensure(song)
+	return load("res://scripts/niveau.gd").empreinte(songs[song].charts[songs[song].order[diff]], songs[song].gates)
 
 func best(song: int, diff: int) -> Dictionary:
 	return scores.get(songs[song].id + "/" + songs[song].order[diff], {})

@@ -22,8 +22,54 @@ func start(paths: PackedStringArray, as_level := "") -> void:
 	thread.start(_work.bind(paths))
 
 func _exit_tree() -> void:
+	if redo_an:
+		redo_an.quit = true
+	if redo:
+		redo.wait_to_finish()
 	if thread:
 		thread.wait_to_finish()
+
+# ------------------------------------------------ morceaux importés avant la version 2 : drops recalés
+var redo: Thread
+var redo_an
+signal retimed(id)
+## Un morceau à la fois, au menu, sans rien demander. Les notes ne changent pas.
+func retime() -> void:
+	if redo or busy:
+		return
+	for s in Game.songs:
+		if s.kind in ["carte", "auto"] and int(s.get("decoupe", 1)) < ANALYSE.SECTIONS and s.get("beats", []).size() > 12:
+			redo_an = ANALYSE.new()
+			redo = Thread.new()
+			redo.start(_retime.bind(s.id, s.audio, s.beats), Thread.PRIORITY_LOW)
+			return
+
+func _retime(id: String, audio: String, beats: Array) -> void:
+	var st := Game.stream_of({"id": id, "audio": audio})
+	var a := []
+	if st:
+		redo_an.run(st)
+		if not redo_an.quit:
+			a = redo_an.sections(beats)
+	_retimed.call_deferred(id, a)
+
+func _retimed(id: String, a: Array) -> void:
+	redo.wait_to_finish()
+	redo = null
+	var stopped: bool = redo_an.quit
+	redo_an = null
+	var p := DIR.path_join(id).path_join("song.json")
+	var d = NIVEAU.read(p)
+	var i := Game.index_of(id)
+	if stopped or not d is Dictionary or i < 0:
+		return
+	if not a.is_empty():
+		d.sections = a
+		Game.songs[i].sections = a
+	d.decoupe = ANALYSE.SECTIONS
+	Game.songs[i].decoupe = ANALYSE.SECTIONS
+	NIVEAU.write(p, d)
+	retimed.emit(id)
 
 func _work(paths: PackedStringArray) -> void:
 	var ids := []
@@ -221,6 +267,7 @@ func _store(s: Dictionary, an, ext: String, bytes: PackedByteArray, pal: Array, 
 	s.id = ("%s|%s|%s|%s" % [s.title, s.artist, s.mapper, sum]).md5_text().substr(0, 12)
 	if FileAccess.file_exists(DIR.path_join(old).path_join("audio." + ext)) and FileAccess.get_md5(DIR.path_join(old).path_join("audio." + ext)) == sum:
 		s.id = old     # déjà importé avant ce changement : on garde ses records
+	s.decoupe = ANALYSE.SECTIONS
 	s.added = int(Time.get_unix_time_from_system())
 	s.audio = "audio." + ext
 	var last := 0.0

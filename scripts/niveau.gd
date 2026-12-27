@@ -15,6 +15,8 @@ var id := ""
 var audio := ""
 var base := ""               # morceau d'origine dont on relit les trois pistes
 var added := 0
+var enligne := false         # publié, ou reçu de l'espace en ligne
+var recu := ""                # pseudo de l'auteur, si le niveau vient d'un autre joueur
 var length := 60.0
 var e := {}                  # title, artist, genre, mapper, colors, preview, order, charts, gates, sections, timing, n
 var cur := ""                # difficulté en cours
@@ -101,6 +103,9 @@ static func propre(d, strict := false) -> Dictionary:
 		var v := _num(q.get("intensity"), 0.0, 1.0) if q is Dictionary else NAN
 		if not is_nan(t) and not is_nan(v) and o.sections.size() < 500:
 			o.sections.append({"t": snappedf(t, 0.0001), "name": _txt(q.get("name"), 40), "intensity": v})
+			var m := _num(q.get("monde", -1), -1.0, 50.0)     # décor imposé ; absent : choisi par le jeu
+			if not is_nan(m) and m >= 0.0:
+				o.sections[-1].monde = int(m)
 		elif strict:
 			return {}
 	o.sections.sort_custom(func(a, b): return a.t < b.t)
@@ -168,6 +173,8 @@ func open(i: String) -> bool:
 	audio = _txt(d.get("audio")).get_file()
 	base = d.get("base", "") if d.get("base", "") in Game.SONG_IDS else ""
 	added = int(d.get("added", 0))
+	enligne = d.get("enligne") is bool and d.enligne
+	recu = _txt(d.get("recu"))
 	length = maxf(5.0, _length())
 	e = c
 	e.n = 0
@@ -213,6 +220,10 @@ func song() -> Dictionary:
 	var s := {"id": id, "kind": "perso", "audio": audio, "added": added, "rev": int(Time.get_unix_time_from_system())}
 	if base != "":
 		s.base = base
+	if enligne:
+		s.enligne = true
+	if recu != "":
+		s.recu = recu
 	for k in ["title", "artist", "genre", "mapper", "colors", "preview", "gates", "sections", "timing"]:
 		s[k] = e[k]
 	s.beats = beats
@@ -590,7 +601,7 @@ func add_section(t: float) -> int:
 	return k + 1
 
 func set_section(k: int, field: String, v) -> void:
-	if e.sections[k][field] == v:
+	if e.sections[k].get(field) == v or (field == "monde" and v == e.sections[k].get("monde", -1)):
 		return
 	if field == "t" and (k == 0 or v <= e.sections[k - 1].t + 0.02 or (k + 1 < e.sections.size() and v >= e.sections[k + 1].t - 0.02)):
 		return
@@ -598,6 +609,8 @@ func set_section(k: int, field: String, v) -> void:
 	var a: Array = e.sections.duplicate()
 	a[k] = a[k].duplicate()
 	a[k][field] = v
+	if field == "monde" and v < 0:
+		a[k].erase("monde")
 	e.sections = a
 	_after()
 

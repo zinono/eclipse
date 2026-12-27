@@ -15,5 +15,8 @@ Tu peux glisser des cartes osu!mania 4K, Quaver, StepMania ou une musique dans l
 Éditeur de niveaux : E dans le menu pour modifier un morceau, N pour en créer un, H pour l’aide.
 K crée un fichier .eclipse à envoyer : ton pote le glisse dans la fenêtre du jeu.
 
+Espace en ligne : O dans le menu, pour les maps des autres joueurs, les classements et le défi du jour.
+Pas d’e-mail demandé, et le jeu marche aussi sans compte.
+
 Le jeu se met à jour tout seul : la nouvelle version se télécharge pendant que tu joues
 et se met en place quand tu fermes le jeu.

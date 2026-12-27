@@ -1,0 +1,10 @@
+{
+  // Serveur d'ÉCLIPSE : comptes, maps de la communauté et classements.
+  "name": "eclipse-jeu",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": false },
+  "d1_databases": [{ "binding": "DB", "database_name": "eclipse", "database_id": "local", "migrations_dir": "migrations" }],
+  "kv_namespaces": [{ "binding": "FICHIERS", "id": "local" }],
+  "vars": { "JEU": "https://github.com/zinono/eclipse" }
+}

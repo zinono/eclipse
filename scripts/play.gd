@@ -58,10 +58,17 @@ var errs: Array = []
 var guided := false         # carte importée : le décor change seul, les notes restent celles de l'auteur
 var essai := {}              # essai depuis l'éditeur : son état, à rendre en sortant
 var vside := 0
+var trace := PackedInt32Array()   # touches de la partie : [dixièmes de ms, touche * 2 + enfoncée]
+var rejeu := {}              # partie à revoir : {perm, touches, nom}
+var rj := 0                  # prochaine touche à rejouer
+var perm := [0, 1, 2, 3]
 var easy := false
 var tender := false          # erreurs un peu moins punies
 var still := false           # piste presque droite
 var scenes: Array = []
+var pools: Array = [[0], [0]]     # mondes calmes, mondes forts de ce morceau
+var drops: Array = []
+var decor: Node2D
 var roll := 0.0
 var punch := 0.0
 var gates: Array = []       # {t, state 0 à venir / 1 prise / 2 passée}
@@ -84,6 +91,8 @@ var gauge := 0.0
 var crown_until := -99.0
 var moon_notes := 0
 var total_hits := 0
+var crowns := 0
+var transits := 0
 var lead := 1.0
 var lead_to := 1.0
 var last_beat := -99
@@ -106,7 +115,8 @@ var frame_us := 0
 func setup(i: int, d: int) -> void:
 	song_i = i
 	diff = d
-	song = Game.songs[i]
+	Game.ensure(i)
+	song = Game.songs[i].duplicate()     # les drops peuvent être recalés pendant la partie
 	spb = 60.0 / song.bpm
 	# sans bifurcation, un niveau perso se joue comme une carte importée
 	guided = song.kind == "carte" or (song.kind == "perso" and song.gates.is_empty())
@@ -135,11 +145,13 @@ func setup(i: int, d: int) -> void:
 	approach = (2.5 - Game.opt.speed * 0.16) * rate
 	t = -4.0 * spb - 1.4 * rate
 	Game.ensure(i)
-	var perm := [0, 1, 2, 3]
 	if Game.mod("RD"):
 		perm.shuffle()
 	if Game.mod("MR"):
 		perm.reverse()
+	if not rejeu.is_empty():
+		perm = rejeu.perm
+		auto = false
 	for g in song.gates:
 		gates.append({"t": g, "state": 0})
 	for s in gates.size() + 1:
@@ -195,19 +207,51 @@ func skip_intro() -> void:
 func offset() -> float:
 	return Game.offset_of(song.id) / 1000.0
 
-## Chaque section reçoit un monde ; les passages forts alternent tunnel et cristal.
+const MONDES := ["Océan", "Tunnel", "Nébuleuse", "Cristal", "Ville", "Dunes", "Abysses", "Jardin"]
+const VOYAGES := {"heure_doree": [[5, 7, 0], [4, 1]], "maree_de_minuit": [[0, 6, 0], [6, 3, 1]], "totalite": [[2, 0], [1, 3, 4]], "neon_perdu": [[0, 5], [4, 1, 4]], "abysses": [[6, 0], [6, 1, 3]], "petales": [[7, 0], [7, 3, 2]], "solstice": [[5, 0, 7], [2, 3, 1]]}
+## Chaque section reçoit un monde : calmes et forts ne puisent pas dans la même réserve, tirée du morceau.
 func _plan_scenes() -> void:
+	var h: int = absi(str(song.id).hash())
+	var soft: Array = [[0, 2], [5, 7], [7, 6], [6, 2], [5, 0], [7, 2]][h % 6]
+	var hard: Array = [[1, 4], [3, 4], [4, 1, 3], [1, 3], [4, 3], [3, 1]][h / 7 % 6]
+	if VOYAGES.has(song.id):
+		soft = VOYAGES[song.id][0]
+		hard = VOYAGES[song.id][1]
+	pools = [soft, hard]
 	var hi := 0
 	var lo := 0
+	var last := -1
 	for q in song.sections:
-		if q.intensity >= 0.85:
-			scenes.append([1, 3][hi % 2])
-			hi += 1
-		elif q.intensity < 0.45:
-			scenes.append([0, 2][lo % 2])
-			lo += 1
-		else:
-			scenes.append([2, 0][hi % 2] if hi > 0 else 0)
+		var k := int(q.get("monde", -1))
+		if k < 0 or k >= MONDES.size():
+			if q.intensity >= 0.85:
+				k = hard[hi % hard.size()]
+				hi += 1
+			elif q.intensity < 0.45 or last < 0:
+				k = soft[lo % soft.size()]
+				lo += 1
+			else:
+				k = last     # une montée garde le monde où elle commence
+		scenes.append(k)
+		last = k
+	# instants où la musique explose, préparés à l'écran juste avant
+	for i in range(1, song.sections.size()):
+		if song.sections[i].intensity >= 0.85 and song.sections[i - 1].intensity < 0.85:
+			drops.append(song.sections[i].t)
+
+## Une longue section voyage aussi : nouveau monde toutes les douze mesures, sauf si le niveau en impose un.
+func _wander(b: int) -> void:
+	if section < 0 or section >= song.sections.size() or song.sections[section].has("monde"):
+		return
+	var q: Dictionary = song.sections[section]
+	var n := roundi((beats[b] - q.t) / spb) if b < beats.size() else 0
+	var end: float = song.sections[section + 1].t if section + 1 < song.sections.size() else song.duration
+	if n > 0 and n % 48 == 0 and end - t > spb * 16.0:
+		var pool: Array = pools[1 if q.intensity >= 0.6 else 0]
+		var k: int = pool[(n / 48 + section) % pool.size()]
+		if k == main.scene_b:
+			k = pool[(n / 48 + section + 1) % pool.size()]
+		main.set_scene(k)
 
 func _enter(i: int) -> void:
 	var q: Dictionary = song.sections[i]
@@ -224,6 +268,7 @@ func _enter(i: int) -> void:
 	if q.intensity >= 0.85:
 		if before < 0.85:
 			main.big_drop()
+			decor.explode()
 			roll = 0.11 * (1 if i % 2 == 0 else -1)
 			for k in 5:
 				_firework(Vector2(randf_range(250, 1670), randf_range(120, 420)), 46)
@@ -244,6 +289,12 @@ func _seg(x: float) -> int:
 	return s
 
 func _ready() -> void:
+	if not simulated:
+		decor = load("res://scripts/decor.gd").new()
+		decor.play = self
+		decor.main = main
+		decor.show_behind_parent = true
+		add_child(decor)
 	fx = Node2D.new()
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
@@ -274,7 +325,7 @@ func _process(dt: float) -> void:
 		if retry >= RETRY:
 			finished = true
 			if essai.is_empty():
-				main.start_song(song_i, diff)
+				again()
 			else:
 				main.test_level(essai)
 			return
@@ -319,13 +370,7 @@ func _process(dt: float) -> void:
 	hud.queue_redraw()
 
 func tick(dt: float) -> void:
-	if t > 0.0 and not guided:
-		var b := clampf(t - clair_t, 0.0, 0.5) / spb
-		var had := clair
-		clair = clampf(clair - b / 40.0 if side == 1 else clair + b / 32.0, 0.0, 1.0)
-		if clair == 0.0 and had > 0.0:
-			_say(Game.t("Lune éteinte, repasse au Soleil"))
-	clair_t = t
+	_moonlight()
 	while bi + 1 < beats.size() and beats[bi + 1] <= t:
 		bi += 1
 	var b := bi if bi >= 0 else floori((t - (beats[0] if not beats.is_empty() else 0.0)) / spb)
@@ -334,6 +379,8 @@ func tick(dt: float) -> void:
 		if b >= -4 and b < 0 and practice == 0 and t < 0.0:
 			_sfx("tick")
 			_say(str(-b))
+		if not simulated and b > 0:
+			_wander(b)
 		if not simulated:
 			main.pulse(1.0 if b % 2 == 0 else 0.7)
 			punch = 1.0 if b % 4 == 0 else 0.6
@@ -345,8 +392,45 @@ func tick(dt: float) -> void:
 				section = i
 				_enter(i)
 			break
+	if not simulated:
+		var near := 0.0
+		for x in drops:
+			if t < x and t > x - 8.0 * spb:
+				near = 1.0 - (x - t) / (8.0 * spb)
+		main.montee_to = near * near
 	if auto:
 		_autoplay()
+	if not rejeu.is_empty():
+		_replay()
+	_advance()
+	if dead:
+		return
+	if crown_until > -90.0 and not crowned():
+		crown_until = -99.0
+		if not simulated:
+			main.crown_to = 0.0
+	lead = move_toward(lead, lead_to, dt * (14.0 if lead_to > lead else 9.0))
+	if not simulated:
+		main.set_stem(1, lead if side == 0 else 0.0)
+		main.set_stem(2, lead if side == 1 else 0.0)
+	if t > loop_end + 0.4 and not finished and not simulated:
+		finished = true
+		main.start_song(song_i, diff)
+	elif t > song.duration and not finished:
+		_finish()
+
+## Réserve de clair de lune à cet instant.
+func _moonlight() -> void:
+	if t > 0.0 and not guided:
+		var b := clampf(t - clair_t, 0.0, 0.5) / spb
+		var had := clair
+		clair = clampf(clair - b / 40.0 if side == 1 else clair + b / 32.0, 0.0, 1.0)
+		if clair == 0.0 and had > 0.0:
+			_say(Game.t("Lune éteinte, repasse au Soleil"))
+	clair_t = t
+
+## Juge tout ce qui est passé : bifurcations manquées, notes ratées, tenues finies.
+func _advance() -> void:
 	for g in gates:
 		if g.state == 0 and t > g.t + W_BIEN * win:
 			g.state = 2
@@ -374,22 +458,63 @@ func tick(dt: float) -> void:
 		if t >= n.t + n.dur:
 			_end_hold(l, 0)
 		elif not pressed[l] and t > regrip:
+			_log(l, false)
 			_end_hold(l, 3)     # tenue non reprise après une pause
 		if dead:
 			return
-	if crown_until > -90.0 and not crowned():
-		crown_until = -99.0
-		if not simulated:
-			main.crown_to = 0.0
-	lead = move_toward(lead, lead_to, dt * (14.0 if lead_to > lead else 9.0))
-	if not simulated:
-		main.set_stem(1, lead if side == 0 else 0.0)
-		main.set_stem(2, lead if side == 1 else 0.0)
-	if t > loop_end + 0.4 and not finished and not simulated:
-		finished = true
-		main.start_song(song_i, diff)
-	elif t > song.duration and not finished:
-		_finish()
+
+func _log(k: int, down: bool) -> void:
+	if rejeu.is_empty() and not auto and trace.size() < 120000:
+		trace.append(roundi(t * 10000.0))
+		trace.append(k * 2 + int(down))
+
+## Refait les touches enregistrées, chacune à son instant exact.
+func _replay() -> void:
+	var now := t
+	var a: PackedInt32Array = rejeu.touches
+	while rj < a.size() and a[rj] / 10000.0 <= now and not dead:
+		t = a[rj] / 10000.0
+		_moonlight()
+		_advance()
+		if not dead:
+			var skip := can_skip()
+			_act(a[rj + 1] / 2, a[rj + 1] % 2 == 1)
+			if skip and t > now:
+				now = t     # l'intro a été passée
+		rj += 2
+	t = now
+	_moonlight()
+
+## Partie enregistrée, prête à envoyer : en-tête puis touches, compressées.
+func replay_data() -> String:
+	var h := {"v": 1, "perm": perm, "mods": Game.opt.mods.duplicate(), "vitesse": int(Game.opt.rate), "empreinte": Game.chart_print(song_i, diff)}
+	var b := var_to_bytes([h, trace])
+	var z := b.compress(FileAccess.COMPRESSION_DEFLATE)
+	var o := PackedByteArray()
+	o.resize(4)
+	o.encode_u32(0, b.size())
+	o.append_array(z)
+	return Marshalls.raw_to_base64(o)
+
+## Lit une partie reçue ; vide si elle est abîmée ou ne va pas avec cette carte.
+static func read_replay(s: String) -> Dictionary:
+	var o := Marshalls.base64_to_raw(s)
+	if o.size() < 12 or o.decode_u32(0) > 2000000 or o.decode_u32(0) < 16:
+		return {}
+	var b := o.slice(4).decompress(o.decode_u32(0), FileAccess.COMPRESSION_DEFLATE)
+	var v = bytes_to_var(b) if b.size() > 8 else null
+	if not v is Array or v.size() != 2 or not v[0] is Dictionary or not v[1] is PackedInt32Array or v[1].size() % 2 != 0:
+		return {}
+	var h: Dictionary = v[0]
+	var p = h.get("perm")
+	if not p is Array or p.size() != 4 or not [0, 1, 2, 3].all(func(x): return x in p) or not h.get("mods") is Array or not h.get("vitesse") is int or not h.get("empreinte") is String:
+		return {}
+	if h.vitesse < 70 or h.vitesse > 150 or not h.mods.all(func(m): return m is String and Game.MODS.any(func(q): return q[0] == m) and m != "AT"):
+		return {}
+	for i in range(0, v[1].size(), 2):
+		if v[1][i + 1] < 0 or v[1][i + 1] > 11 or v[1][i] < -200000 or v[1][i] > 72000000 or (i > 0 and v[1][i] < v[1][i - 2]):
+			return {}
+	return {"perm": p, "mods": h.mods, "vitesse": h.vitesse, "empreinte": h.empreinte, "touches": v[1]}
 
 ## Notes du côté actif, sans celles déjà passées.
 func _live(s: int) -> Array:
@@ -559,6 +684,7 @@ func press_gate() -> void:
 			_sfx("lune" if side == 1 else "soleil")
 			if sect_miss == 0 and combo >= 16:
 				score += int(3000 * mod_mult)
+				transits += 1
 				_charge(10.0)
 				_say(Game.t("Transit parfait +") + Game.thousands(int(3000 * mod_mult)))
 			else:
@@ -588,6 +714,7 @@ func swap_start() -> void:
 func fire_crown() -> void:
 	if gauge >= 100.0 and not crowned():
 		gauge = 0.0
+		crowns += 1
 		crown_until = t + CROWN_BEATS * spb
 		_sfx("couronne")
 		_say(Game.t("COURONNE ×2"))
@@ -614,7 +741,7 @@ func result() -> Dictionary:
 		m += d
 	return {"song": song_i, "diff": diff, "guided": guided, "score": score, "acc": acc, "rank": rk, "combo": max_combo, "counts": counts, "dead": dead, "mods": Game.mods_text(), "mult": mod_mult, "practice": practice > 0,
 		"full": counts[3] == 0 and holds_broken == 0 and not dead, "moon": 100.0 * moon_notes / n, "mean": 1000.0 * m / maxi(1, deltas.size()), "deltas": deltas,
-		"auto": auto, "holds": [holds_ok, holds_broken], "life": life, "progress": clampf(t / song.duration, 0, 1)}
+		"auto": auto, "rejeu": rejeu.get("nom", ""), "trace": "" if auto or not rejeu.is_empty() or practice > 0 else replay_data(), "crowns": crowns, "transits": transits, "rate": int(Game.opt.rate), "modlist": Game.opt.mods.duplicate(), "holds": [holds_ok, holds_broken], "life": life, "progress": clampf(t / song.duration, 0, 1)}
 
 func _finish() -> void:
 	finished = true
@@ -665,7 +792,7 @@ func _input(e: InputEvent) -> void:
 		Game.save()
 		_say(Game.t("Vitesse des notes : %d") % Game.opt.speed)
 		return
-	if auto or dead:
+	if auto or dead or not rejeu.is_empty():
 		return
 	# la touche a été frappée pendant l’image écoulée : on la date en son milieu
 	var mid := clampf((Time.get_ticks_usec() - frame_us) / 2000000.0, 0.0, 0.025)
@@ -673,19 +800,38 @@ func _input(e: InputEvent) -> void:
 	_key(k, e.pressed)
 	t -= mid
 
+func leave() -> void:
+	if rejeu.is_empty():
+		main.show_menu()
+	else:
+		main.show_online(main.online)
+
+func again() -> void:
+	if rejeu.is_empty():
+		main.again(song_i, diff)
+	else:
+		main.start_replay(song_i, diff, rejeu)
+
 func pause_go() -> void:
 	if main.busy or resume_in > 0.0:
 		return
 	match pause_sel:
 		0: resume_in = 1.2
-		1: main.start_song(song_i, diff)
-		2: main.show_menu()
+		1: again()
+		2: leave()
 
 func _key(k: int, down: bool) -> void:
 	if k == KEY_KP_ENTER:
 		k = KEY_ENTER
 	var l: int = Game.opt.binds.find(k)
-	if l >= 0 and l < 4:
+	if l >= 0:
+		if l < 4 or down:
+			_log(l, down)
+		_act(l, down)
+
+## Touche de voie (0 à 3), bifurcation (4) ou Couronne (5).
+func _act(l: int, down: bool) -> void:
+	if l < 4:
 		if down:
 			press(l)
 		else:
@@ -711,7 +857,7 @@ func _pause() -> void:
 			pressed[l] = false
 
 func _notification(w: int) -> void:
-	if w == NOTIFICATION_APPLICATION_FOCUS_OUT and main and not main.testing and not simulated and (not paused or resume_in > 0.0) and not dead and not finished and not auto and essai.is_empty() and is_inside_tree():
+	if w == NOTIFICATION_APPLICATION_FOCUS_OUT and main and not main.testing and not simulated and (not paused or resume_in > 0.0) and not dead and not finished and not auto and rejeu.is_empty() and essai.is_empty() and is_inside_tree():
 		_pause()
 
 func _sfx(n: String, vol := 1.0) -> void:
@@ -1026,7 +1172,7 @@ func _hud() -> void:
 	if mu > 1.0:
 		_text(hud, Game.bold, Vector2(1850, 212), "×" + ("%.1f" % mu).replace(".0", "").replace(".", Game.dot()), 44, accent(), HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(hud, Game.bold, Vector2(70, 100), Game.fit(Game.bold, song.title, 40, 640), 40, ink, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Essai, Échap pour revenir") if not essai.is_empty() else "") + (Game.t("   Démo") if auto else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Essai, Échap pour revenir") if not essai.is_empty() else "") + (Game.t("   Démo") if auto else "") + (Game.t("   Partie de %s") % rejeu.nom if not rejeu.is_empty() else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
 	hud.draw_rect(Rect2(0, 0, 1920, 5), _a(Color.WHITE, 0.08))
 	hud.draw_rect(Rect2(0, 0, 1920 * clampf(t / song.duration, 0, 1), 5), accent())
 	_text(hud, Game.light, Vector2(640, 985), Game.t("Vie"), 24, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)

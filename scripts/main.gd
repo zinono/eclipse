@@ -50,6 +50,8 @@ var scene_a := 0
 var scene_b := 0
 var scene_mix := 1.0
 var drop := 0.0
+var montee := 0.0            # 0 à 1 avant un drop
+var montee_to := 0.0
 var heat := 0.0
 var heat_to := 0.0
 var travel := 0.0
@@ -66,6 +68,9 @@ var lowpass := AudioEffectLowPassFilter.new()
 var kick := 0.0
 var bass_slow := 0.0
 var env: Environment
+var online := {}              # où l'on était dans l'espace en ligne
+var last_menu := -1           # morceau à montrer en revenant au menu
+var defi := -1                # jour du défi en cours, -1 hors défi
 
 func _ready() -> void:
 	Input.use_accumulated_input = false
@@ -130,6 +135,13 @@ func _ready() -> void:
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(veil)
 	var args := OS.get_cmdline_user_args()
+	for q in ["originaux", "drops", "mondes", "verif", "reseau_essai", "recaler", "anglais_vues", "parties"]:     # outils du projet, absents du jeu distribué
+		if args.has("--" + q):
+			testing = true
+			var o: Node = load("res://outils/%s.gd" % q).new()
+			o.main = self
+			add_child(o)
+			return
 	if args.has("--sim") or args.has("--ui") or args.has("--shots") or args.has("--perf") or args.has("--import") or args.has("--son") or args.has("--editeur"):
 		testing = true
 		var t: Node = load("res://scripts/essais_editeur.gd" if args.has("--editeur") else "res://scripts/essais_son.gd" if args.has("--son") else "res://scripts/mesure.gd" if args.has("--perf") else ("res://scripts/essais_import.gd" if args.has("--import") else "res://scripts/essais.gd")).new()
@@ -400,6 +412,8 @@ func _new(path: String) -> Node2D:
 	return s
 
 func show_menu() -> void:
+	if not busy:
+		release_held()
 	swap(func():
 		cx_to = 0.69
 		_calm()
@@ -408,9 +422,18 @@ func show_menu() -> void:
 		intensity_to = 0.45
 		return _new("res://scripts/menu.gd"))
 
-func start_song(i: int, d: int) -> void:
+func start_song(i: int, d: int, r := {}, day := -1, mods := []) -> void:
 	if busy:
 		return
+	if r.is_empty():
+		release_held()
+	defi = day
+	if day >= 0:      # défi du jour : mêmes conditions pour tout le monde
+		Game.held = {"rate": Game.opt.rate, "mods": Game.opt.mods, "auto": Game.opt.auto}
+		Game.opt.rate = 100
+		Game.opt.mods = mods.duplicate()
+		Game.opt.auto = false
+		Game.practice = 0
 	Game.last_song = i
 	Game.last_diff = d
 	Game.save()
@@ -428,6 +451,7 @@ func start_song(i: int, d: int) -> void:
 			cancel = false
 			if job:
 				job_run.stop = true
+			release_held()
 			return
 	swap(func():
 		preview_id = -1
@@ -438,8 +462,45 @@ func start_song(i: int, d: int) -> void:
 		crown_to = 0.0
 		load_song(i, true)
 		var p := _new("res://scripts/play.gd")
+		p.rejeu = r
 		p.setup(i, d)
 		return p)
+
+## Revoit une partie : ses modificateurs et sa vitesse remplacent les réglages le temps de la regarder.
+func start_replay(i: int, d: int, r: Dictionary) -> void:
+	if busy:
+		return
+	if Game.held.is_empty():
+		Game.held = {"rate": Game.opt.rate, "mods": Game.opt.mods, "auto": Game.opt.auto}
+	Game.opt.rate = r.vitesse
+	Game.opt.mods = r.mods.duplicate()
+	Game.opt.auto = false
+	Game.practice = 0
+	start_song(i, d, r)
+
+func release_held() -> void:
+	if not Game.held.is_empty():
+		Game.opt.merge(Game.held, true)
+		Game.held = {}
+
+## Refait la même partie, défi compris.
+func again(i: int, d: int) -> void:
+	if defi >= 0:
+		start_song(i, d, {}, defi, Game.opt.mods)
+	else:
+		start_song(i, d)
+
+func show_online(st: Dictionary) -> void:
+	if busy:
+		return
+	release_held()
+	swap(func():
+		_calm()
+		phase_to = 0.0
+		crown_to = 0.0
+		var s := _new("res://scripts/enligne.gd")
+		s.st = st
+		return s)
 
 ## Les trois pistes d'un morceau d'origine, ensemble.
 func mixed(id: String) -> AudioStream:
@@ -494,8 +555,7 @@ func test_level(st: Dictionary) -> void:
 func end_test(r: Dictionary, st: Dictionary) -> void:
 	if busy:
 		return
-	Game.opt.merge(Game.held, true)
-	Game.held = {}
+	release_held()
 	if r.counts[0] + r.counts[1] + r.counts[2] + r.counts[3] > 0:
 		st.say = Game.t("Essai : %s de précision, %d ratés") % [(Game.t("%.2f %%") % r.acc).replace(".", Game.dot()), r.counts[3]]
 	show_editor(st)
@@ -514,6 +574,7 @@ func show_results(r: Dictionary) -> void:
 func _calm() -> void:
 	set_scene(0)
 	heat_to = 0.0
+	montee_to = 0.0
 	muffle_to = 0.0
 	gris = 0.0
 
@@ -547,6 +608,8 @@ func _process(dt: float) -> void:
 	aberr *= exp(-dt * 4.5)
 	glitch = maxf(0.0, glitch * exp(-dt * 7.0) - dt * 0.05)
 	flash *= exp(-dt * 6.0)
+	montee = lerpf(montee, montee_to, 1.0 - exp(-dt * (6.0 if montee_to > montee else 22.0)))
+	bg.set_shader_parameter("montee", montee * force())
 	heat = lerpf(heat, heat_to, 1.0 - exp(-dt * 3.0))
 	travel += dt * (0.35 + 1.5 * intensity * intensity + hit * 1.1 * intensity + drop * 4.0) * (0.6 + 0.4 * force())
 	muffle = move_toward(muffle, muffle_to, dt * (12.0 if muffle_to > muffle else 7.0))

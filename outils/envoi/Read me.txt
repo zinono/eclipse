@@ -15,5 +15,8 @@ You can drop osu!mania 4K, Quaver or StepMania maps, or any music file, into the
 Level editor: press E in the menu to edit a song, N to create one, H for help.
 K makes an .eclipse file to send: your friend drops it into the game window.
 
+Online space: press O in the menu for other players' maps, rankings and the daily challenge.
+No email needed, and the game also works without an account.
+
 The game updates itself: the new version downloads while you play
 and is installed when you close the game.

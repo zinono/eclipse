@@ -375,7 +375,7 @@ func sim_import(only: int) -> void:
 	done = 1
 
 func sim(only: int) -> void:
-	if only >= 3:
+	if only >= Game.SONG_IDS.size():
 		sim_import(only)
 		return
 	var part: String = OS.get_cmdline_user_args()[2] if OS.get_cmdline_user_args().size() > 2 else ""

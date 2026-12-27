@@ -1,4 +1,4 @@
-// Compose la musique, les effets sonores et les partitions. Usage : node gen.js <0|1|2|sfx> <dossier du jeu>
+// Compose la musique, les effets sonores et les partitions. Usage : node gen.js <0 à 6|sfx> <dossier du jeu>
 const fs=require('fs'),path=require('path');
 const SR=44100,TAU=Math.PI*2,OUT=process.argv[3]||path.join(__dirname,'..');
 let seed=7;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
@@ -65,10 +65,39 @@ const SONGS=[
  mel:{verse:['0:F#5:6 6:E5:2 8:C#5:8','0:E5:6 6:F#5:2 8:B4:8','0:G#5:6 6:E5:2 8:C#5:8','0:A5:4 4:G#5:4 8:F#5:4 12:C#5:4'],
   hook:['0:A5:2 2:F#5:2 4:C#5:4 8:D5:2 10:F#5:2 12:A5:4','0:G#5:2 2:E5:2 4:B4:4 8:E5:2 10:G#5:2 12:B5:4','0:G#5:3 3:E5:3 6:C#5:2 8:E5:2 10:G#5:2 12:C#6:4','0:A5:6 6:G#5:2 8:F#5:4 12:E5:2 14:C#5:2'],
   brk:['0:C#5:8 8:F#5:8','0:B4:8 8:G#5:8','0:C#5:8 8:E5:8','0:F#5:16']},
- blocks:[B('Pénombre','brk',.25,{hat:1}),B('Contact','verse',.55,{kick:1,clap:1,hat:1,bass:1}),B('Totalité','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Anneau','hook',.9,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Silence','brk',.3,{}),B('Contact II','verse',.6,{kick:1,clap:1,hat:2,bass:1}),B('Diamant','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Couronne','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1,big:1})]}];
+ blocks:[B('Pénombre','brk',.25,{hat:1}),B('Contact','verse',.55,{kick:1,clap:1,hat:1,bass:1}),B('Totalité','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Anneau','hook',.9,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Silence','brk',.3,{}),B('Contact II','verse',.6,{kick:1,clap:1,hat:2,bass:1}),B('Diamant','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Couronne','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1,big:1})]},
+{id:'neon_perdu',title:'Néon perdu',genre:'Synthwave',bpm:100,style:'wave',swing:0,
+ ch:[['A1',[57,60,64,69]],['F1',[53,57,60,65]],['C2',[52,55,60,64]],['G1',[55,59,62,67]]],
+ mel:{verse:['0:E5:4 4:C5:2 6:D5:2 8:E5:6','0:C5:4 4:A4:4 8:F5:4 12:E5:4','0:G5:6 6:E5:2 8:C5:8','0:D5:4 4:B4:4 8:G4:4 12:B4:4'],
+  hook:['0:A5:3 3:G5:3 6:E5:2 8:C5:2 10:D5:2 12:E5:4','0:F5:3 3:E5:3 6:C5:2 8:A4:4 12:C5:2 14:D5:2','0:E5:3 3:G5:3 6:C6:4 10:B5:2 12:G5:4','0:B5:6 6:A5:2 8:G5:2 10:D5:2 12:E5:2 14:G5:2'],
+  brk:['0:A4:8 8:C5:8','0:F5:12 12:E5:4','0:G5:8 8:E5:8','0:D5:14']},
+ blocks:[B('Autoroute','verse',.25,{hat:1,arp:1}),B('Vitrines','verse',.55,{kick:1,clap:1,hat:1,bass:1}),B('Néon','hook',1,{kick:1,clap:1,hat:2,bass:1,arp:1,stab:1}),B('Pluie','brk',.3,{arp:1}),B('Néon final','hook',1,{kick:1,clap:1,hat:2,bass:1,arp:1,stab:1,big:1})]},
+{id:'abysses',title:'Abysses',genre:'Dubstep',bpm:140,style:'half',swing:0,
+ ch:[['F1',[53,56,60,63]],['C#2',[53,56,61,65]],['G#1',[51,56,60,63]],['D#2',[55,58,63,67]]],
+ mel:{verse:['0:C5:6 6:F5:2 8:G#5:8','0:F5:6 6:C#5:2 8:F5:4 12:G#5:4','0:D#5:8 8:C5:4 12:D#5:4','0:G5:6 6:F5:2 8:D#5:8'],
+  hook:['0:F5:3 3:G#5:3 6:C6:2 10:G#5:2 12:F5:2 14:G5:2','0:G#5:3 3:F5:3 6:C#5:2 10:F5:2 12:G#5:4','0:C6:3 3:G#5:3 6:D#5:2 8:C5:2 12:D#5:2 14:G#5:2','0:A#5:4 4:G5:2 6:D#5:2 10:G5:2 12:A#5:4'],
+  brk:['0:G#5:8 8:F5:8','0:C#5:12 12:F5:4','0:D#5:8 8:C5:8','0:G5:14']},
+ blocks:[B('Surface','brk',.25,{hat:1}),B('Descente','verse',.5,{kick:1,clap:1,hat:1,arp:1}),B('Abysse','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Courant noir','hook',.9,{kick:1,clap:1,hat:2,bass:1,arp:1}),B('Lueurs','brk',.3,{arp:1}),B('Pression','verse',.6,{kick:1,clap:1,hat:2,bass:1}),B('Grand fond','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1,big:1})]},
+{id:'petales',title:'Pétales',genre:'Future bass',bpm:150,style:'future',swing:0,
+ ch:[['G1',[55,59,62,66]],['A1',[57,61,64,69]],['F#1',[54,57,61,64]],['B1',[54,59,62,66]]],
+ mel:{verse:['0:B4:2 2:D5:2 4:F#5:4 8:E5:2 10:D5:2 12:B4:4','0:C#5:2 2:E5:2 4:A5:4 8:F#5:2 10:E5:2 12:C#5:4','0:A4:2 2:C#5:2 4:E5:4 8:F#5:6','0:D5:4 4:F#5:4 8:B4:8'],
+  hook:['0:F#5:2 2:A5:2 4:B5:3 7:A5:3 10:F#5:2 12:E5:2 14:D5:2','0:E5:2 2:A5:2 4:C#6:3 7:B5:3 10:A5:2 12:F#5:2 14:E5:2','0:F#5:3 3:A5:3 6:C#6:2 8:A5:2 10:F#5:2 12:E5:4','0:D5:2 2:F#5:2 4:B5:4 8:A5:2 10:F#5:2 12:D6:4'],
+  brk:['0:B4:8 8:D5:8','0:E5:8 8:C#5:8','0:A5:12 12:F#5:4','0:D5:14']},
+ blocks:[B('Bourgeon','brk',.25,{arp:1}),B('Allée','verse',.5,{kick:1,clap:1,hat:1,bass:1}),B('Élan','verse',.65,{kick:1,clap:1,hat:2,bass:1,arp:1}),B('Floraison','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Averse','brk',.3,{hat:1,arp:1}),B('Vent','verse',.6,{kick:1,clap:1,hat:2,bass:1}),B('Pluie de pétales','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Plein printemps','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1,arp:1,big:1})]},
+{id:'solstice',title:'Solstice',genre:'Trance',bpm:138,style:'trance',swing:0,
+ ch:[['E1',[52,55,59,64]],['C2',[52,55,60,64]],['G1',[50,55,59,62]],['D2',[50,54,57,62]]],
+ mel:{verse:['0:B4:4 4:E5:4 8:G5:4 12:F#5:4','0:E5:6 6:G5:2 8:C5:8','0:D5:4 4:G5:4 8:B5:4 12:A5:4','0:F#5:6 6:E5:2 8:D5:8'],
+  hook:['0:E5:2 2:G5:2 4:B5:2 6:E5:2 8:G5:2 10:B5:2 12:F#5:2 14:G5:2','0:E5:2 2:G5:2 4:C6:3 7:B5:3 10:G5:2 12:E5:4','0:D5:2 2:G5:2 4:B5:2 6:D5:2 8:G5:2 10:B5:2 12:A5:2 14:G5:2','0:F#5:2 2:A5:2 4:D6:3 7:A5:3 10:F#5:2 12:E5:2 14:D5:2'],
+  brk:['0:E5:8 8:B4:8','0:G5:8 8:E5:8','0:B5:12 12:A5:4','0:F#5:14']},
+ blocks:[B('Avant l’aube','verse',.25,{kick4:1,hat:1}),B('Horizon','verse',.55,{kick:1,clap:1,hat:1,bass:1,arp:1}),B('Zénith','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1}),B('Midi','hook',.9,{kick:1,clap:1,hat:2,bass:1,arp:1}),B('Ombre','brk',.3,{arp:1}),B('Retour','verse',.65,{kick:1,clap:1,hat:2,bass:1,arp:1}),B('Solstice','hook',1,{kick:1,clap:1,hat:2,bass:1,stab:1,arp:1,big:1})]}];
+// Motifs des styles ajoutés en 2.0 : grosse caisse, caisse claire, basse [pas, durée, octave], accords
+const MOTIFS={wave:{k:i=>i%2?[0,6,8]:[0,8],s:[4,12],b:[0,2,4,6,8,10,12,14].map(x=>[x,2,x%8===6?12:0]),st:[0,6,8,14]},
+ half:{k:i=>i%2?[0,3,10]:[0,10],s:[8],b:[[0,3,0],[3,3,0],[6,2,12],[10,2,0],[12,1,12],[13,1,0],[14,2,0]],st:[0,3,6,10,12]},
+ future:{k:i=>i%2?[0,6,10]:[0,3,10],s:[4,12],b:[[0,3,0],[3,3,0],[6,4,0],[10,2,12],[12,4,0]],st:[0,3,6,8,11,14]},
+ trance:{k:()=>[0,4,8,12],s:[4,12],b:[1,2,3,5,6,7,9,10,11,13,14,15].map(x=>[x,1,x%4===2?12:0]),st:[0,3,6,8,11,14]}};
 
 function song(S){const s16=60/S.bpm/4,bar=s16*16,bars=S.blocks.length*8,total=(bars+2)*bar+1.5,n=total*SR|0;
- const T=(b,s)=>b*bar+s*s16+(s%2?S.swing*s16:0);
+ const Z=MOTIFS[S.style],T=(b,s)=>b*bar+s*s16+(s%2?S.swing*s16:0);
  const dr=new Bus(n),ba=new Bus(n),pad=new Bus(n),st=new Bus(n),sun=new Bus(n),moon=new Bus(n),kicks=[],ev=[],gates=[],secs=[];
  const K=(t,g=1)=>{hit(dr,kick,t,.62*g);kicks.push(t)};
  S.blocks.forEach((b,bi)=>{const next=S.blocks[bi+1];secs.push({t:bi*8*bar,name:b.n,intensity:b.int});if(next)gates.push(T(bi*8+7,8));
@@ -76,18 +105,19 @@ function song(S){const s16=60/S.bpm/4,bar=s16*16,bars=S.blocks.length*8,total=(b
   if(next&&next.int>=b.int)riser(dr,T(bi*8+6,0),bar*2,next.int>.8?.17:.09);
   for(let i=0;i<8;i++){const B0=bi*8+i,[root,ch]=S.ch[i%4],rt=midi(root),last=i===7&&next,lim=last?8:16,X=x=>x<lim;
    // batterie : silence au passage de la bifurcation, puis roulement
-   if(b.kick||(b.kick4&&i>=4))for(const x of S.style==='dnb'?(i%2?[0,6,10]:[0,10]):[0,4,8,12])if(X(x))K(T(B0,x));
-   if(b.clap)for(const x of[4,12])if(X(x)){if(S.style==='dnb')hit(dr,snr,T(B0,x),.5);else{hit(dr,clap,T(B0,x),.4);hit(dr,snr,T(B0,x),.12)}}
+   if(b.kick||(b.kick4&&i>=4))for(const x of Z?Z.k(i):S.style==='dnb'?(i%2?[0,6,10]:[0,10]):[0,4,8,12])if(X(x))K(T(B0,x));
+   if(b.clap)for(const x of Z?Z.s:[4,12])if(X(x)){if(S.style==='dnb'||S.style==='half')hit(dr,snr,T(B0,x),.5);else{hit(dr,clap,T(B0,x),.4);hit(dr,snr,T(B0,x),.12)}}
    if(S.style==='dnb'&&b.clap)for(const x of[7,9,15])if(X(x))hit(dr,snr,T(B0,x),.07);
    if(b.hat)for(let x=0;x<16;x++)if(X(x)&&(b.hat>1||x%2===0))hit(dr,hat,T(B0,x),(x%4===2?.2:x%2?.09:.14)*(b.int>.4?1:.7),x%2?.35:-.25);
    if(b.hat>1&&S.style!=='dnb')for(const x of[2,6,10,14])if(X(x))hit(dr,ohat,T(B0,x),.13,.1);
    if(last){[8,10,12,13,14,15].forEach((x,k)=>hit(dr,S.style==='dnb'?snr:clap,T(B0,x),.1+.05*k))}
    // basse
-   if(b.bass){const P={house:[[0,2,0],[3,1,0],[6,2,12],[8,2,0],[10,1,12],[11,2,0],[14,2,12]],techno:[2,3,6,7,10,11,14,15].map(x=>[x,1,x%4===3?12:0]),dnb:[[0,5,0],[6,3,0],[10,5,i%2?12:0]]}[S.style];
-    for(const[x,l,o]of P)if(X(x))synth(ba,{t:T(B0,x),dur:l*s16*.9,f:mtof(rt+o),v:S.style==='dnb'?4:2,det:S.style==='dnb'?.3:.1,spread:.25,c0:S.style==='dnb'?1500:2200,c1:S.style==='dnb'?500:320,cd:.09,q:1.6,g:.27,sub:.75,d:.3,s:.75,r:.04})}
+   if(b.bass){const P={house:[[0,2,0],[3,1,0],[6,2,12],[8,2,0],[10,1,12],[11,2,0],[14,2,12]],techno:[2,3,6,7,10,11,14,15].map(x=>[x,1,x%4===3?12:0]),dnb:[[0,5,0],[6,3,0],[10,5,i%2?12:0]]}[S.style]||Z.b;
+    if(S.style==='half'||S.style==='future'){for(const[x,l,o]of P)if(X(x))synth(ba,{t:T(B0,x),dur:l*s16*.92,f:mtof(rt+12+o),v:4,det:.25,spread:.5,c0:S.style==='half'?[4200,900,6500,2400][(x+i)%4]:2600,c1:S.style==='half'?260:700,cd:S.style==='half'?.05+.05*(x%3):.18,q:S.style==='half'?4.5:1.2,g:.25,sub:.8,sq:S.style==='half'?.5:0,d:.3,s:.75,r:.05})}
+    else for(const[x,l,o]of P)if(X(x))synth(ba,{t:T(B0,x),dur:l*s16*.9,f:mtof(rt+o),v:S.style==='dnb'?4:2,det:S.style==='dnb'?.3:.1,spread:.25,c0:S.style==='dnb'?1500:2200,c1:S.style==='dnb'?500:320,cd:.09,q:1.6,g:.27,sub:.75,d:.3,s:.75,r:.04})}
    // nappes et accords
    for(const m of ch)synth(pad,{t:B0*bar,dur:bar*(last?.5:.98),f:mtof(m),v:5,det:.18,a:b.int>.8?.02:.25,s:1,r:.3,c0:b.int>.8?3600:900,c1:b.int>.8?2600:900+900*(i/8)*(next&&next.int>.8?1.6:.6),cd:.8,q:.7,g:b.int>.8?.068:.085});
-   if(b.stab)for(const x of S.style==='house'?[0,3,6,11,14]:S.style==='dnb'?[0,6,12]:[0,3,6,9,12])if(X(x))for(const m of ch)synth(st,{t:T(B0,x),dur:s16*1.3,f:mtof(m+12),v:7,det:.2,spread:1,c0:7500,c1:1100,cd:.09,d:.13,s:.25,r:.09,g:.075});
+   if(b.stab)for(const x of Z?Z.st:S.style==='house'?[0,3,6,11,14]:S.style==='dnb'?[0,6,12]:[0,3,6,9,12])if(X(x))for(const m of ch)synth(st,{t:T(B0,x),dur:s16*1.3,f:mtof(m+12),v:7,det:.2,spread:1,c0:7500,c1:1100,cd:.09,d:.13,s:.25,r:.09,g:.075});
    if(b.arp)for(let x=0;x<16;x++)if(X(x))synth(st,{t:T(B0,x),dur:s16*.6,f:mtof(ch[(x*3)%4]+12+(x%8>5?12:0)),v:2,det:.08,c0:900+2400*b.int,c1:400,cd:.06,d:.08,s:.1,r:.06,g:.06});
    // mélodie (Soleil) et contre-chant (Lune)
    const M=S.mel[b.mel],occ=new Set();for(const w of M[i%M.length].split(' ')){let[x,nn,l]=w.split(':');x=+x;l=+l;if(!X(x))continue;l=Math.min(l,lim-x);occ.add(x);const m=midi(nn),t=T(B0,x);
@@ -99,7 +129,7 @@ function song(S){const s16=60/S.bpm/4,bar=s16*16,bars=S.blocks.length*8,total=(b
    for(let x=0;x<16;x+=2)if(X(x)&&!occ.has(x)&&!occ.has(x-1)&&!occ.has(x+1)){const m=ch[(x/2+i)%4]+24,t=T(B0,x);ev.push({t,m,len:1,x,bar:B0,int:b.int,p:1});bell(moon,{t,f:mtof(m),dur:.5,g:.15,pan:x%4?.4:-.4})}
    for(const x of[5,7,13,15])if(X(x)&&!occ.has(x)&&b.int>.8){const m=ch[x%4]+24,t=T(B0,x);ev.push({t,m,len:1,x,bar:B0,int:b.int,p:2});bell(moon,{t,f:mtof(m),dur:.25,g:.08,pan:.6})}
    // percussions jouables côté Soleil en Difficile
-   if(b.clap)for(const x of[0,4,8,12,6,14])if(X(x))ev.push({t:T(B0,x),m:x%8===4?79:x%4?72:62,len:1,x,bar:B0,int:b.int,p:3});
+   if(b.clap)for(const x of Z?[...new Set([...Z.k(i),...Z.s,6,14])]:[0,4,8,12,6,14])if(X(x))ev.push({t:T(B0,x),m:(Z?Z.s.includes(x):x%8===4)?79:x%4?72:62,len:1,x,bar:B0,int:b.int,p:3});
   }});
  // accord final
  const E=bars*bar,fin=S.ch[3][1];K(E);hit(dr,crash,E,.22);hit(dr,boom,E,.35);for(const m of fin)synth(pad,{t:E,dur:bar*1.2,f:mtof(m),v:7,det:.2,s:.7,d:1,r:bar*.8,c0:5000,c1:600,cd:.7,g:.11});

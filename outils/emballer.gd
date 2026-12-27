@@ -12,7 +12,7 @@ func _init() -> void:
 		da.include_hidden = true
 		for s in da.get_directories():
 			var q := d.path_join(s)
-			if not s in [".git", "publication"] and not q in ["res://design", "res://outils", "res://.godot/editor", "res://.godot/shader_cache"]:
+			if not s in [".git", "publication"] and not q in ["res://design", "res://outils", "res://serveur", "res://.godot/editor", "res://.godot/shader_cache"]:
 				todo.append(q)
 		for f in da.get_files():
 			var q := d.path_join(f)

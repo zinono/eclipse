@@ -431,6 +431,11 @@ func ecran() -> void:
 	key(m, KEY_RIGHT)
 	check(n.e.sections[m.sk].intensity == 1.0, "ambiance")
 	key(m, KEY_DOWN)
+	key(m, KEY_RIGHT)
+	check(n.e.sections[m.sk].get("monde", -1) == 0, "décor choisi")
+	key(m, KEY_LEFT)
+	check(not n.e.sections[m.sk].has("monde"), "décor laissé au jeu")
+	key(m, KEY_DOWN)
 	key(m, KEY_ENTER)
 	for x in "Été":
 		key(m, KEY_A, "", true, x.unicode_at(0))
@@ -777,7 +782,7 @@ func bout2() -> void:
 		await get_tree().process_frame
 	await wait(0.3)
 	var i: int = main.screen.sel
-	check(Game.songs.size() == 4 and Game.songs[i].title == "Bout en bout", "niveau reçu et choisi")
+	check(Game.songs.size() == Game.SONG_IDS.size() + 1 and Game.songs[i].title == "Bout en bout", "niveau reçu et choisi")
 	for d in Game.songs[i].order.size():
 		for sd in 2:
 			var p: Node2D = load("res://scripts/play.gd").new()

@@ -4,6 +4,11 @@ var r: Dictionary
 var record := false
 var applied := false
 var a := 0.0
+const PRO := preload("res://scripts/progres.gd")
+var prog := {}                # expérience et succès gagnés
+var net := ""                 # état de l'envoi du score
+var net_won := ""
+var jour_defi := -1
 
 func _ready() -> void:
 	z_index = 110
@@ -11,13 +16,28 @@ func _ready() -> void:
 	pos = Vector2(960, 310)
 	rad = 180.0
 	kk = -0.95
-	if not r.dead and not r.auto and not r.practice:
+	jour_defi = main.defi
+	var real_play: bool = not r.auto and not r.practice and r.rejeu == ""
+	if not r.dead and real_play:
 		record = Game.submit(r.song, r.diff, r)
+	if real_play:
+		prog = PRO.add(r)
+	if not r.dead and real_play:
+		if jour_defi >= 0:
+			prog.neufs += PRO.daily(jour_defi)
+		if Reseau.connected() and not Game.opt.mods.has("AT"):
+			net = Game.t("envoi")
+			Reseau.after(self, Reseau.submit.bind(r, jour_defi), func(q):
+				if q.ok:
+					net = str(int(q.d.place))
+					net_won = Game.t("+%d points") % int(q.d.gain) if int(q.d.get("gain", 0)) > 0 else ""
+				else:
+					net = Game.t("en attente") if q.get("garde", false) else Reseau.text(q.e))
 	if not r.dead:
 		main.play_sfx("fin")
 
 func can_apply() -> bool:
-	return not applied and not r.auto and r.deltas.size() > 30 and absf(r.mean) >= 8.0
+	return not applied and not r.auto and r.rejeu == "" and r.deltas.size() > 30 and absf(r.mean) >= 8.0
 
 func _process(dt: float) -> void:
 	a = minf(1.0, a + dt * 0.8)
@@ -40,14 +60,26 @@ func _input(e: InputEvent) -> void:
 			_again()
 		KEY_C:
 			_fix()
+		KEY_L:
+			_board()
 
 func _leave() -> void:
 	main.play_sfx("move")
-	main.show_menu()
+	if r.rejeu != "":
+		main.show_online(main.online)
+	elif jour_defi >= 0:
+		main.show_online({"tab": "defi"})
+	else:
+		main.show_menu()
 
 func _again() -> void:
+	if r.rejeu == "":
+		main.play_sfx("select")
+		main.again(r.song, r.diff)
+
+func _board() -> void:
 	main.play_sfx("select")
-	main.start_song(r.song, r.diff)
+	main.show_online({"tab": "defi"} if jour_defi >= 0 else {"tab": "scores", "song": r.song, "diff": r.diff})
 
 func _fix() -> void:
 	if can_apply():
@@ -88,13 +120,30 @@ func _draw() -> void:
 		pair(1340, 1830, 482, Game.t("Carte de"), Game.fit(Game.bold, s.mapper if s.mapper != "" else Game.t("inconnu"), 44, 330), true, 44)
 	else:
 		pair(1340, 1830, 482, Game.t("Côté Lune"), Game.t("%d %%") % roundi(r.moon), true, 44)
+	if net != "":
+		pair(1340, 1830, 548, Game.t("Place en ligne"), Game.fit(Game.bold, net, 44, 300) if net.is_valid_int() else "", true, 44)
+		if not net.is_valid_int():
+			tx(Game.light, 1340, 590, Game.fit(Game.light, net, 26, 490), 26, fade(CHALK, 0.85))
+		tx(Game.bold, 1830, 590, net_won, 28, GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+	_side(false)
+	if not prog.is_empty():
+		var l: Array = PRO.level(Game.prog.xp)
+		tx(Game.bold, 90, 632, Game.t("Niveau %d") % l[0], 32, INK)
+		tx(mid, 560, 632, Game.t("+%d expérience") % int(prog.gain * k), 26, INK, HORIZONTAL_ALIGNMENT_RIGHT)
+		draw_rect(Rect2(90, 648, 470, 10), fade(INK, 0.25))
+		draw_rect(Rect2(90, 648, 470.0 * l[1] / l[2] * k, 10), INK)
+		var y := 704.0
+		for id in prog.neufs.slice(0, 4):
+			draw_circle(Vector2(102, y - 10), 9, INK)
+			tx(Game.bold, 124, y, Game.t("Succès : %s") % Game.t(PRO.info(id)[1]), 28, INK)
+			y += 40
 	draw_set_transform(Vector2.ZERO)
 	# le rang est gravé sur l'astre
 	if not r.dead:
 		var e := smoothstep(0.45, 0.8, a)
 		draw_string(Game.bold, Vector2(660, 392 - 24 * (1.0 - e)), r.rank, HORIZONTAL_ALIGNMENT_CENTER, 600, 230, fade(CHALK if phase_of() > 0.0 else INK, e))
 	both(Game.bold, Vector2(960, 752), Game.thousands(int(r.score * k)), 150)
-	var tag := Game.t("Démo, score non enregistré") if r.auto else (Game.t("Entraînement, score non enregistré") if r.practice else (Game.t("Éteint à %d %%") % int(r.progress * 100) if r.dead else (Game.t("Nouveau record") if record else "")))
+	var tag := Game.t("Démo, score non enregistré") if r.auto else Game.t("Partie de %s") % r.rejeu if r.rejeu != "" else (Game.t("Entraînement, score non enregistré") if r.practice else (Game.t("Éteint à %d %%") % int(r.progress * 100) if r.dead else (Game.t("Nouveau record") if record else "")))
 	if r.full:
 		tag += Game.t(", sans faute") if tag != "" else Game.t("Sans faute")
 	both(Game.bold, Vector2(960, 806), tag, 34)
@@ -119,4 +168,4 @@ func _draw() -> void:
 	if applied:
 		m = Game.t("Décalage %s : %+d ms") % [Game.t("de ce morceau") if r.guided else Game.t("général"), Game.song_offsets.get(Game.songs[r.song].id, 0) if r.guided else Game.opt.offset]
 	both(Game.light, Vector2(960, 978), m, 28)
-	_foot([[Game.t("R rejouer"), _again]] + ([[Game.t("C corriger le décalage"), _fix]] if can_apply() else []), [[Game.t("Entrée menu"), _leave]])
+	_foot(([[Game.t("R rejouer"), _again]] if r.rejeu == "" else []) + ([[Game.t("C corriger le décalage"), _fix]] if can_apply() else []), [[Game.t("L classement"), _board], [Game.t("Entrée continuer") if r.rejeu != "" or jour_defi >= 0 else Game.t("Entrée menu"), _leave]])

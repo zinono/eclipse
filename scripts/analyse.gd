@@ -12,6 +12,7 @@ var high := PackedFloat32Array()
 var energy := PackedFloat32Array()
 var body := PackedFloat32Array()   # énergie médium, pour les tenues
 var centro := PackedFloat32Array()
+var bass := PackedFloat32Array()   # énergie grave : c'est elle qui fait les drops
 var bpm := 120.0
 var phase := 0.0
 var confidence := 0.0
@@ -52,7 +53,7 @@ func run(stream: AudioStream) -> void:
 		WorkerThreadPool.wait_for_group_task_completion(g)
 	if quit:
 		return
-	for a in [low, mid, high, energy, body, centro]:
+	for a in [low, mid, high, energy, body, centro, bass]:
 		a.resize(frames)
 	var k := 0
 	for o in _out:
@@ -63,21 +64,22 @@ func run(stream: AudioStream) -> void:
 			energy[k] = o[3][i]
 			body[k] = o[4][i]
 			centro[k] = o[5][i]
+			bass[k] = o[6][i]
 			k += 1
 	_out.clear()
 	_x.clear()
 
-const KEPT := ["rate", "dt", "frames", "length", "low", "mid", "high", "energy", "body", "centro"]
+const KEPT := ["rate", "dt", "frames", "length", "low", "mid", "high", "energy", "body", "centro", "bass"]
 ## Garde les mesures à côté du niveau : les refaire prend plusieurs secondes.
 func keep(p: String) -> void:
 	var f := FileAccess.open(p, FileAccess.WRITE)
 	if f:
-		f.store_var([1] + KEPT.map(func(k): return get(k)))
+		f.store_var([2] + KEPT.map(func(k): return get(k)))
 
 func recall(p: String) -> bool:
 	var f := FileAccess.open(p, FileAccess.READ)
 	var v = f.get_var() if f and f.get_length() > 8 and f.get_length() < 30000000 else null
-	if not v is Array or v.size() != KEPT.size() + 1 or not v[0] is int or v[0] != 1:
+	if not v is Array or v.size() != KEPT.size() + 1 or not v[0] is int or v[0] != 2:
 		return false
 	for i in KEPT.size():
 		if typeof(v[i + 1]) != typeof(get(KEPT[i])) or (i > 3 and v[i + 1].size() != v[3]):
@@ -106,7 +108,7 @@ func _spectra(job: int, chunk: int) -> void:
 	var a := job * chunk
 	var b := mini(frames, a + chunk)
 	var res := []
-	for i in 6:
+	for i in 7:
 		var p := PackedFloat32Array()
 		p.resize(b - a)
 		res.append(p)
@@ -149,6 +151,7 @@ func _spectra(job: int, chunk: int) -> void:
 			var fh := 0.0
 			var e := 0.0
 			var bd := 0.0
+			var bs := 0.0
 			var cs := 0.0
 			var ct := 0.0001
 			for i in range(1, half):
@@ -168,6 +171,8 @@ func _spectra(job: int, chunk: int) -> void:
 						fm += d
 					else:
 						fh += d
+				if i < lo_end:
+					bs += pw
 				if i >= lo_end and i < mid_end:
 					bd += pw
 					cs += d * i if d > 0.0 else 0.0
@@ -180,6 +185,7 @@ func _spectra(job: int, chunk: int) -> void:
 				res[3][t] = e
 				res[4][t] = bd
 				res[5][t] = cs / ct
+				res[6][t] = bs
 		f += 2
 	_m.lock()
 	_out[job] = res
@@ -306,42 +312,178 @@ func _peak(a: PackedFloat32Array, t: float, w := 0.026) -> float:
 		m = maxf(m, a[i])
 	return m
 
-## Sections de 8 ou 16 temps classées par énergie ; `beats` = instants des temps, `kiai` = passages forts imposés.
+const SECTIONS := 2       # version du découpage : les morceaux découpés avant sont refaits
+var _cum: Array = []
+
+## Découpe le morceau là où la musique change vraiment, à n'importe quel temps, puis nomme chaque partie.
+## `beats` = instants des temps, `kiai` = passages forts marqués par l'auteur d'une carte.
 func sections(beats: Array, kiai: Array = []) -> Array:
-	var raw := []
-	var step := 16
-	for b in range(0, beats.size(), step):
-		var t0: float = beats[b]
-		var t1: float = beats[mini(b + step, beats.size() - 1)]
-		if t1 - t0 < 0.5:
-			continue
-		raw.append([t0, sqrt(_avg(energy, t0, t1)) + 0.0001, _avg(low, t0, t1)])
-	if raw.is_empty():
+	var n := beats.size() - 1
+	if n < 12:
 		return [{"t": 0.0, "name": "", "intensity": 0.6}]
-	var es := raw.map(func(r): return r[1])
-	es.sort()
-	var hi: float = es[int(es.size() * 0.85)]
-	var lo: float = es[int(es.size() * 0.1)]
+	# force, graves, frappes de batterie et brillance de chaque temps, ramenées à la même échelle
+	var f := [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+	for b in n:
+		var t0: float = beats[b]
+		var t1: float = maxf(beats[b + 1], t0 + 0.05)
+		f[0].append(log(_avg(energy, t0, t1) + 0.0001))
+		f[1].append(log(_avg(bass, t0, t1) + 0.0001))
+		f[2].append(_avg(low, t0, t1))
+		f[3].append(_avg(high, t0, t1))
+	var w := [1.0, 1.1, 0.9, 0.7]
+	for k in 4:
+		var q := Array(f[k])
+		q.sort()
+		# un silence ne doit pas écraser tout le reste
+		var top: float = q[int(q.size() * 0.92)]
+		var bottom: float = maxf(q[int(q.size() * 0.08)], top - 3.5) if k < 2 else q[int(q.size() * 0.08)]
+		var span := maxf(top - bottom, 0.7 if k < 2 else top * 0.25 + 0.0001)
+		for b in n:
+			f[k][b] = clampf((f[k][b] - bottom) / span, -0.4, 1.3) * w[k]
+	_cum = []
+	for k in 4:
+		var c := PackedFloat64Array([0.0])
+		var c2 := PackedFloat64Array([0.0])
+		for b in n:
+			c.append(c[b] + f[k][b])
+			c2.append(c2[b] + f[k][b] * f[k][b])
+		_cum.append([c, c2])
+	var bar := _bar_of(n)
+	var forced := {}
+	for q in kiai:
+		for x in q:
+			var b := _beat_near(beats, x)
+			if b > 3 and b < n - 3 and absf(beats[b] - x) < 0.6 * (beats[b + 1] - beats[b]):
+				forced[b] = x
+	# meilleur découpage : chaque coupure doit gagner plus qu'elle ne coûte, et coûte moins cher sur une mesure
+	var cost := PackedFloat64Array()
+	var from := PackedInt32Array()
+	cost.resize(n + 1)
+	from.resize(n + 1)
+	cost[0] = 0.0
+	for e in range(1, n + 1):
+		cost[e] = INF
+		for s in range(maxi(0, e - 128), e if e < 4 else e - 3):
+			if e - s < 8 and s > 0 and e < n and not forced.has(s) and not forced.has(e):
+				continue
+			if is_inf(cost[s]):
+				continue
+			var p := 0.0
+			if s > 0:
+				var m := posmod(s - bar, 16)
+				p = 3.4 if m == 0 else (3.9 if m == 8 else (4.6 if m % 4 == 0 else 7.5))
+				if forced.has(s):
+					p = -1000.0
+			var c: float = cost[s] + _spread(s, e) + p
+			if c < cost[e]:
+				cost[e] = c
+				from[e] = s
+	var cuts := []
+	var e := n
+	while e > 0:
+		e = from[e]
+		cuts.push_front(e)
+	cuts.append(n)
+	# chaque coupure va se poser sur le temps où le son saute le plus fort
+	for i in range(1, cuts.size() - 1):
+		if forced.has(cuts[i]):
+			continue
+		var up := _level(cuts[i], cuts[i + 1]) > _level(cuts[i - 1], cuts[i])
+		var j := jump_near(beats[cuts[i]], minf(1.6, 4.2 * 60.0 / bpm_of(beats)), up)
+		var b := _beat_near(beats, beats[cuts[i]] + j[0])
+		if j[1] > 0.25 and b > cuts[i - 1] + 3 and b < cuts[i + 1] - 3:
+			cuts[i] = b
+	var lv := []
+	for i in cuts.size() - 1:
+		lv.append(_level(cuts[i], cuts[i + 1]))
+	var so := []
+	for i in lv.size():
+		for k in cuts[i + 1] - cuts[i]:
+			so.append(lv[i])
+	so.sort()
+	var hi: float = so[int(so.size() * 0.88)]
+	var lo: float = minf(so[int(so.size() * 0.08)], hi - 0.8)
 	var out := []
-	var held := 0
-	for r in raw:
-		var x: float = clampf((r[1] - lo) / maxf(hi - lo, hi * 0.12), 0.0, 1.0)
-		var c := 1.0 if x > 0.72 else (0.62 if x > 0.35 else 0.3)
+	var last := {}
+	var since := -999.0
+	for i in lv.size():
+		var x := clampf((lv[i] - lo) / (hi - lo), 0.0, 1.0)
+		var t: float = forced.get(cuts[i], beats[cuts[i]])
+		var strong := false
 		for k in kiai:
-			if r[0] >= k[0] - 0.3 and r[0] < k[1] - 0.3:
-				c = 1.0
-		if out.is_empty() or out[-1].intensity != c or held >= 2:
-			var n: String = {1.0: "DROP", 0.62: "Montée", 0.3: "Calme"}[c]
-			if not out.is_empty() and out[-1].intensity == c:
-				n = ""
-			out.append({"t": r[0], "intensity": c, "name": n})
-			held = 0
-		else:
-			held += 1
-	if out[0].t > 0.0:
-		out[0].t = 0.0
+			strong = strong or (t >= k[0] - 0.05 and t < k[1] - 0.3)
+		var c := 1.0 if strong or x > 0.74 else (0.62 if x > 0.36 else 0.3)
+		if not kiai.is_empty() and not strong and c == 1.0:
+			c = 0.75     # l'auteur a dit où sont les passages forts
+		# saut entre les quatre temps d'avant et les quatre d'après : un drop se sent d'un coup
+		var a: int = cuts[i]
+		var jump := (_level(a, mini(n, a + 4)) - _level(maxi(0, a - 4), a)) / (hi - lo) if a >= 4 else 0.0
+		var hit: bool = i > 0 and c == 1.0 and last.intensity < 1.0 and ((strong and forced.has(a)) or (jump > 0.30 and lv[i] - lv[i - 1] > 0.2 * (hi - lo))) and t - since > 9.0
+		if i > 0 and not hit and absf(c - last.intensity) < 0.05:
+			continue     # rien ne change pour le joueur
+		var nm := ""
+		if hit:
+			nm = "DROP"
+			since = t
+			# une montée ne porte son nom que si elle mène quelque part
+			if last.name == "" and last.intensity > 0.3 and last.intensity < 1.0 and t - last.t < 26.0 and last.t > 0.0:
+				last.name = "Montée"
+		elif c == 0.3 and i > 0:
+			nm = "Calme"
+		last = {"t": snappedf(t, 0.0001), "intensity": c, "name": nm}
+		out.append(last)
+	out[0].t = 0.0
 	out[0].name = ""
 	return out
+
+## Dispersion autour de la moyenne entre deux temps.
+func _spread(s: int, e: int) -> float:
+	var r := 0.0
+	for q in _cum:
+		var m: float = q[0][e] - q[0][s]
+		r += q[1][e] - q[1][s] - m * m / (e - s)
+	return r
+
+## Force ressentie : le volume et la brillance d'abord, la batterie seule ne fait pas un drop.
+const FORCE := [1.25, 0.5, 0.35, 1.1]
+func _level(s: int, e: int) -> float:
+	var r := 0.0
+	for k in _cum.size():
+		r += FORCE[k] * (_cum[k][0][e] - _cum[k][0][s]) / maxi(1, e - s)
+	return r
+
+func bpm_of(beats: Array) -> float:
+	return 60.0 * (beats.size() - 1) / maxf(1.0, beats[-1] - beats[0])
+
+## Temps, sur seize, où les grands changements tombent le plus souvent.
+func _bar_of(n: int) -> int:
+	var sc := PackedFloat32Array()
+	sc.resize(16)
+	for b in range(4, n - 4):
+		var d := absf(_level(b, b + 4) - _level(b - 4, b))
+		sc[b % 16] += d * d * d
+	var best := 0
+	for k in 16:
+		if sc[k] + 0.6 * sc[(k + 8) % 16] + 0.25 * (sc[(k + 4) % 16] + sc[(k + 12) % 16]) > sc[best] + 0.6 * sc[(best + 8) % 16] + 0.25 * (sc[(best + 4) % 16] + sc[(best + 12) % 16]):
+			best = k
+	return best
+
+func _beat_near(beats: Array, t: float) -> int:
+	var i := beats.bsearch(t)
+	return i - 1 if i > 0 and (i >= beats.size() or t - beats[i - 1] < beats[i] - t) else i
+
+## Écart entre un instant et le vrai saut de volume le plus proche, pour vérifier les drops.
+func jump_near(t: float, w := 2.0, up := true) -> Array:
+	var best := [0.0, -INF]
+	var x := t - w
+	while x < t + w:
+		var d := log(_avg(bass, x, x + 0.6) + _avg(energy, x, x + 0.6) + 0.001) - log(_avg(bass, x - 0.6, x) + _avg(energy, x - 0.6, x) + 0.001)
+		if not up:
+			d = -d
+		if d > best[1]:
+			best = [x - t, d]
+		x += 0.01
+	return best
 
 ## Attaques jouables : [temps, force, grave, centre spectral, position dans le temps]
 func onsets() -> Array:

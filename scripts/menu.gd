@@ -4,6 +4,8 @@ var sel := 0
 var diff := 1
 var panel := 0            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage, 6 création, 7 niveau reçu déjà présent
 var editing := false       # le niveau importé s'ouvre aussitôt dans l'éditeur
+const PRO := preload("res://scripts/progres.gd")
+const BLASON := preload("res://scripts/blason.gd")
 const NIVEAU := preload("res://scripts/niveau.gd")
 var view: Array = []      # morceaux affichés, après recherche et tri
 var query := ""
@@ -39,6 +41,9 @@ func _ready() -> void:
 	glow.resize(mod_rows())
 	glow.fill(0.0)
 	sel = Game.last_song
+	if main.last_menu >= 0:
+		sel = main.last_menu
+		main.last_menu = -1
 	diff = Game.last_diff
 	_reset()
 	Importer.progress.connect(func(s): _status(s))
@@ -144,7 +149,7 @@ func _edit(id: String) -> void:
 			_status(Game.t("Ce niveau est illisible"))
 
 func edit() -> void:
-	if Game.songs[sel].kind == "perso":
+	if Game.songs[sel].kind == "perso" and Game.songs[sel].get("recu", "") == "":
 		_edit(Game.songs[sel].id)
 	else:
 		_open(6)
@@ -162,13 +167,23 @@ func _copy(empty: bool) -> void:
 	_reset()
 	_edit(id)
 
+## Espace en ligne : maps de la communauté, classements, compte.
+func online(st: Dictionary) -> void:
+	if not main.busy and not Importer.busy:
+		main.play_sfx("select")
+		main.show_online(st)
+
+func board() -> void:
+	online({"tab": "scores", "song": sel, "diff": diff})
+
 func rows_of() -> Array:
 	if panel == 7:
 		return [[Game.t("Remplacer par la version reçue"), _accept], [Game.t("Garder la mienne"), _open.bind(0)]]
 	var s := Game.fit(Game.bold, Game.songs[sel].title, 44, 420)
 	var o := []
-	if Game.songs[sel].kind == "perso":
+	if Game.songs[sel].kind == "perso" and Game.songs[sel].get("recu", "") == "":
 		o.append([Game.t("Modifier « %s »") % s, edit])
+		o.append([Game.t("Publier « %s » en ligne") % s, online.bind({"tab": "maps", "publier": Game.songs[sel].id})])
 	o.append([Game.t("Copier « %s » et la modifier") % s, _copy.bind(false)])
 	o.append([Game.t("Carte vide sur cette musique"), _copy.bind(true)])
 	o.append([Game.t("Nouvelle musique, notes automatiques"), _pick])
@@ -205,6 +220,8 @@ func _draw_list() -> void:
 
 func _process(dt: float) -> void:
 	real += dt
+	if real > 1.5 and not main.testing and not leaving:
+		Importer.retime()
 	for i in anim.size():
 		anim[i] = lerpf(anim[i], 1.0 if i == sel else 0.0, 1.0 - exp(-dt * 13.0))
 	if panel == 5:
@@ -476,6 +493,12 @@ func _input(e: InputEvent) -> void:
 		KEY_E:
 			if panel == 0 and not e.echo:
 				edit()
+		KEY_O:
+			if panel == 0 and not e.echo:
+				online({"tab": "maps"})
+		KEY_C:
+			if panel == 0 and not e.echo:
+				board()
 		KEY_N:
 			if panel in [0, 6] and not e.echo:
 				_open(6 if panel == 0 else 0)
@@ -696,7 +719,7 @@ func _draw_songs() -> void:
 	_side(true)
 	_draw_right(s)
 	if not (leaving and main.loading):
-		_foot([[Game.t("F chercher"), _search], [Game.t("T trier"), _sort], [Game.t("I importer"), _open.bind(2)], [Game.t("Suppr retirer"), remove], [Game.t("E éditer"), edit], [Game.t("N créer"), _open.bind(6)]], [[Game.t("M modificateurs"), _open.bind(3)], [Game.t("Tab réglages"), _open.bind(1)], [Game.t("Entrée jouer"), go]])
+		_foot([[Game.t("F chercher"), _search], [Game.t("T trier"), _sort], [Game.t("I importer"), _open.bind(2)], [Game.t("Suppr retirer"), remove], [Game.t("E éditer"), edit], [Game.t("N créer"), _open.bind(6)]], [[Game.t("O en ligne"), online.bind({"tab": "maps"})], [Game.t("M modificateurs"), _open.bind(3)], [Game.t("Tab réglages"), _open.bind(1)], [Game.t("Entrée jouer"), go]])
 
 ## Nom de difficulté choisi : réduit pour tenir, puis coupé sur deux lignes.
 func _draw_name(s: String, y: float, c: Color) -> void:
@@ -716,7 +739,20 @@ func _draw_name(s: String, y: float, c: Color) -> void:
 	tx(Game.bold, 1340, y - 24, s.left(cut).strip_edges(), size, c)
 	tx(Game.bold, 1340, y + 8, Game.fit(Game.bold, s.substr(cut).strip_edges(), size, 360), size, c)
 
+## Le joueur, en haut à droite : son niveau, son nom s'il est connecté.
+func _draw_who() -> void:
+	var l: Array = PRO.level(Game.prog.xp)
+	var j: Dictionary = Reseau.joueur
+	var nm: String = j.get("pseudo", "") if Reseau.connected() else Game.t("Se connecter") if Reseau.open() else ""
+	BLASON.draw(self, Vector2(1794, 104), 36, int(j.get("embleme", 2)), BLASON.col(j.get("c1", "ff7a3d")), BLASON.col(j.get("c2", "5fe6d2")))
+	tx(Game.bold, 1740, 100, nm, 32, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+	tx(Game.light, 1740, 132, Game.t("Niveau %d") % l[0], 24, fade(CHALK, 0.85), HORIZONTAL_ALIGNMENT_RIGHT)
+	draw_rect(Rect2(1540, 144, 200, 5), fade(CHALK, 0.25))
+	draw_rect(Rect2(1540, 144, 200.0 * l[1] / l[2], 5), GOLD)
+	hot.append({"r": Rect2(1430, 60, 410, 96), "f": online.bind({"tab": "profil"})})
+
 func _draw_right(s: Dictionary) -> void:
+	_draw_who()
 	var sp: float = Game.opt.rate / 100.0
 	var hard := pow(sp, 0.92)     # les étoiles suivent la densité
 	var n: int = s.order.size()
@@ -747,6 +783,9 @@ func _draw_right(s: Dictionary) -> void:
 		tx(Game.light, 1340, 534, (Game.t("Ancienne carte") if s.kind == "perso" else Game.t("Ancien barème")) if old else Game.t("Record"), 28, fade(CHALK, 0.8))
 		tx(Game.bold, 1830, 536, Game.thousands(int(b.score)), 46, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
 		tx(Game.light, 1830, 580, Game.t("Rang %s, %s %%%s") % [b.rank, ("%.2f" % b.acc).replace(".", Game.dot()), "" if old or b.get("mods", "") == "" else ", " + b.mods], 26, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	if Reseau.open():
+		tx(Game.light, 1340, 580, Game.t("C classement"), 26, ray())
+		hot.append({"r": Rect2(1326, 550, 200, 44), "f": board})
 	tx(Game.light, 1340, 630, Game.t("%d notes, %s par seconde") % [st.n, ("%.1f" % (st.nps * sp)).replace(".", Game.dot())], 26, fade(CHALK, 0.8) if sp == 1.0 else GOLD)
 	var m := Game.mods_text()
 	var line := "%s   ×%s" % [m, ("%.2f" % Game.mod_mult()).replace(".", Game.dot())] if m != "" else ""

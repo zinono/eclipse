@@ -8,6 +8,7 @@ const X0 := [410.0, 1070.0]  # bord gauche des voies de chaque côté
 const HEAD := 24.0           # hauteur d'une note
 const DIVS := [1, 2, 3, 4, 6, 8, 12, 16]
 const SPEEDS := [1.0, 0.75, 0.5]
+const PLAY := preload("res://scripts/play.gd")
 const RED := Color("e0102e")
 const MOODS := [[0.3, "Calme"], [0.62, "Montée"], [1.0, "DROP"]]
 var n                        # le niveau (niveau.gd)
@@ -637,6 +638,8 @@ func _next_diff(d: int) -> void:
 
 func save() -> void:
 	if n.save():
+		load("res://scripts/progres.gd").grant("createur")
+		Game.save()
 		_say(Game.t("Niveau enregistré"))
 		main.play_sfx("select")
 	else:
@@ -729,6 +732,8 @@ func rows() -> Array:
 				if absf(MOODS[i][0] - q.intensity) < absf(MOODS[m][0] - q.intensity):
 					m = i
 			o.append({"l": Game.t("Ambiance"), "v": Game.t(MOODS[m][1]), "ch": func(d): n.set_section(sk, "intensity", MOODS[posmod(m + d, 3)][0]), "hint": "Change le décor et la force des effets"})
+			var mo := int(q.get("monde", -1))
+			o.append({"l": Game.t("Décor"), "v": Game.t(PLAY.MONDES[mo]) if mo >= 0 and mo < PLAY.MONDES.size() else Game.t("Choisi par le jeu"), "ch": func(d): n.set_section(sk, "monde", posmod(mo + 1 + d, PLAY.MONDES.size() + 1) - 1), "hint": "Le monde traversé pendant cette partie"})
 			o.append({"l": Game.t("Nom affiché en jeu"), "v": Game.t(q.name) if q.name != "" else "—", "txt": Game.t(q.name), "done": func(s): n.set_section(sk, "name", s.left(40))})
 			o.append({"l": Game.t("Début"), "v": clock(q.t), "ch": func(d): n.set_section(sk, "t", n.shift(q.t, float(d) / st.div))})
 			o.append({"l": Game.t("Section"), "v": Game.t("%d sur %d") % [sk + 1, n.e.sections.size()], "ch": func(d):
@@ -740,6 +745,7 @@ func rows() -> Array:
 			o.append({"l": Game.t("Copier le Soleil sur la Lune"), "v": Game.t("Lancer"), "go": func(): _fill(1, n.notes(0))})
 			o.append({"l": Game.t("Générer la Lune"), "v": Game.t("Lancer"), "go": _make.bind(1), "hint": "Écrit les notes d’après la musique, à la place de celles du côté"})
 			o.append({"l": Game.t("Générer le Soleil"), "v": Game.t("Lancer"), "go": _make.bind(0), "hint": "Écrit les notes d’après la musique, à la place de celles du côté"})
+			o.append({"l": Game.t("Placer les drops et les sections"), "v": Game.t("Lancer"), "go": _find_sections, "hint": "Cherche dans la musique les vrais changements, à la place des sections actuelles"})
 			o.append({"l": Game.t("Vider la Lune"), "v": Game.t("Lancer"), "go": func(): _fill(1, [])})
 			o.append({"l": Game.t("Vider le Soleil"), "v": Game.t("Lancer"), "go": func(): _fill(0, [])})
 		"verif":
@@ -906,6 +912,14 @@ func _detect() -> void:
 			n.set_timing([[an.phase, 60.0 / an.bpm]])
 			_say(Game.t("Tempo détecté : %s BPM") % num(an.bpm))):
 		_say(Game.t("Recherche du tempo"))
+
+func _find_sections() -> void:
+	if an == null:
+		_say(Game.t("Analyse de la musique en cours"))
+		return
+	var a: Array = an.sections(n.beats)
+	n.set_field("sections", a)
+	_say(Game.t("%d sections placées. Ctrl Z pour revenir") % a.size())
 
 func _tap_start() -> void:
 	tapping = true

@@ -12,6 +12,7 @@ boot_splash/show_image=false
 Game="*res://scripts/game.gd"
 Importer="*res://scripts/importer.gd"
 Maj="*res://scripts/maj.gd"
+Reseau="*res://scripts/reseau.gd"
 
 [audio]
 driver/output_latency=10
