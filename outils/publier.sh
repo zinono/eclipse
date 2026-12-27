@@ -14,6 +14,6 @@ echo "{\"version\": \"$V\", \"page\": \"$PAGE\"}" > version.json
 SHA=$(sha256sum "$OUT/Eclipse.pck" | cut -d' ' -f1)
 MOTEUR=$("${G}_console.exe" --version | grep -oE '^[0-9]+\.[0-9]+(\.[0-9]+)?'); [[ $MOTEUR == *.*.* ]] || MOTEUR=$MOTEUR.0
 echo "{\"version\": \"$V\", \"sha256\": \"$SHA\", \"moteur\": \"$MOTEUR\"}" > "$OUT/version.json"
-cp "$OUT/Eclipse.pck" "$OUT/Eclipse/"; cp "${G}.exe" "$OUT/Eclipse/Eclipse.exe"; cp outils/envoi/*.txt "$OUT/Eclipse/"
+cp "$OUT/Eclipse.pck" "$OUT/Eclipse/"; cp "${G}.exe" "$OUT/Eclipse/Eclipse.exe"; python outils/icone.py pose "$(cygpath -w "$(realpath "$OUT")/Eclipse/Eclipse.exe")"; cp outils/envoi/*.txt "$OUT/Eclipse/"
 powershell -NoProfile -Command "Add-Type -A System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::CreateFromDirectory('$(cygpath -w "$(realpath "$OUT")/Eclipse")','$(cygpath -w "$(realpath "$OUT")")\\Eclipse.zip',[IO.Compression.CompressionLevel]::Optimal,\$true)"
 rm -rf "$OUT/Eclipse"; cat "$OUT/version.json"; ls -la "$OUT"
