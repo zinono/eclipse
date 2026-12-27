@@ -248,6 +248,24 @@ func _ready() -> void:
 	await get_tree().create_timer(0.5).timeout
 	s._publish(id)
 	await shot("publier")
+	var warned := func() -> bool: return s.form.get("info", []).any(func(x): return x.begins_with(Game.t("Attention : les notes de %s ont changé. Leurs scores en ligne seront archivés et ne compteront plus.").get_slice("%s", 0)))
+	for w in 100:
+		if not s.form.is_empty():
+			break
+		await get_tree().process_frame
+	ok(not s.form.is_empty() and not warned.call(), "mêmes notes : pas d'avertissement")
+	s.form = {}
+	var ed = NIV.new()
+	ed.open(id)
+	ed.add(0, 0, ed.length - 1.0)
+	ok(ed.save(), "map modifiée")
+	Game.load_library()
+	s._publish(id)
+	for w in 300:
+		if not s.form.is_empty():
+			break
+		await get_tree().process_frame
+	ok(warned.call(), "notes changées : avertissement %s" % [s.form.get("info", [])])
 	s.form = {}
 	var f: Dictionary = played(0, 1, 80).result()
 	main.show_results(f)

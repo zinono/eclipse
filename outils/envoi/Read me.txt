@@ -6,17 +6,21 @@
 If Windows shows "Windows protected your PC": the game isn't signed.
 Click "More info", then "Run anyway".
 
-Language: press L in the main menu, or use the last line of the settings (Tab).
+First time? "Play" offers a 45-second tutorial. It stays at the very bottom of the settings (Tab).
+
+Language: press L in the main menu.
 
 Keys: D F J K for the notes, Space at the forks, Enter for the Crown, Esc to pause.
 Everything can be changed in the settings (Tab). F11: full screen.
 Hold Backspace to restart, F3 and F4 change the note speed.
 You can drop osu!mania 4K, Quaver or StepMania maps, or any music file, into the window.
 Level editor: press E in the song list to edit a song, N to create one, H for help.
+T tunes the tempo by ear, L groups the tools: automatic Moon and forks, generated notes.
 K makes an .eclipse file to send: your friend drops it into the game window.
 
 Online space: press O in the menu for other players' maps, rankings and friends.
-No email needed, and the game also works without an account.
+No email needed, and the game also works without an account: your scores then wait on your PC.
+After a play, I copies an image of the result, V shows the play of the player just ahead of you.
 
 The game updates itself: the new version downloads while you play
 and is installed when you close the game.
