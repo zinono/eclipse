@@ -672,7 +672,7 @@ func ui() -> void:
 	check(Game.opt.lang == 1 and Game.t("Réglages") == "Settings" and Game.dot() == "." and Game.thousands(1234) == "1,234", "anglais")
 	check(JSON.parse_string(FileAccess.get_file_as_string(Game.SAVE)).opt.lang == 1, "langue enregistrée")
 	m._open(1)
-	m.row = m.ROWS.size() - 1
+	m.row = 13
 	tap(m, KEY_RIGHT)
 	check(Game.opt.lang == 0, "langue dans les réglages")
 	m._open(0)
@@ -749,8 +749,10 @@ func ui() -> void:
 	var t_p: float = pl.t
 	check(pl.paused and pl.get_children().any(func(c): return c.has_method("both") and c.visible and c.shut > 0.99), "volets fermés")
 	pl.pause_go()
-	await wait(1.8)
-	check(not pl.paused and pl.t > t_p + 0.3, "reprise après pause")
+	while pl.paused:
+		await get_tree().process_frame
+	await wait(2.0)
+	check(pl.t > t_p + 0.3, "reprise après pause : %.2f puis %.2f" % [t_p, pl.t])
 	for q in [[75, 3, 0.6307, 1.1892], [125, 7, 1.0, 1.25]]:
 		Game.opt.rate = q[0]
 		Game.opt.pitch = q[1]

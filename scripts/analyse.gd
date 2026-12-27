@@ -485,11 +485,36 @@ func jump_near(t: float, w := 2.0, up := true) -> Array:
 		x += 0.01
 	return best
 
-## Attaques jouables : [temps, force, grave, centre spectral, position dans le temps]
-func onsets() -> Array:
-	var v := novelty()
+## Pour chaque groupe de deux mesures : le rythme tombe-t-il sur des tiers de temps plutôt que sur des quarts ?
+func triplets(v: PackedFloat32Array, loc: PackedFloat32Array) -> Array:
 	var spb := 60.0 / bpm
-	var out := []
+	var n := maxi(1, ceili((length - phase) / spb / 8.0))
+	var a := []
+	a.resize(n)
+	a.fill(0.0)
+	var b := a.duplicate()
+	for i in range(2, frames - 2):     # chaque attaque nette vote pour la division dont elle est la plus proche
+		if v[i] <= loc[i] * 2.0 or v[i] <= v[i - 1] or v[i] < v[i + 1]:
+			continue
+		var f := 0.5 * (v[i - 1] - v[i + 1]) / minf(-0.000001, v[i - 1] - 2.0 * v[i] + v[i + 1])
+		var u := (time_of(i + f) - phase) / spb
+		var m := int(u / 8.0)
+		var p := fposmod(u, 1.0)
+		p = minf(p, 1.0 - p)     # symétrique : 1/3 et 2/3, 1/4 et 3/4
+		if u < 0.0 or m >= n or p < 0.125:
+			continue
+		if p > 0.2917 and p < 0.4167:
+			a[m] += minf(6.0, v[i] / loc[i])
+		else:
+			b[m] += minf(6.0, v[i] / loc[i])
+	var r := range(n).map(func(m): return log((a[m] + 2.0) / (b[m] + 2.0)))
+	var o := []
+	for m in r.size():     # un groupe isolé doit être très net
+		o.append(r[m] * 0.5 + (r[maxi(0, m - 1)] + r[mini(r.size() - 1, m + 1)]) * 0.25 > 0.3)
+	return o
+
+## Niveau moyen autour de chaque image.
+func _around(v: PackedFloat32Array) -> PackedFloat32Array:
 	var loc := PackedFloat32Array()
 	loc.resize(frames)
 	var sum := 0.0
@@ -502,17 +527,27 @@ func onsets() -> Array:
 		if i - w - 1 >= 0:
 			sum -= v[i - w - 1]
 		loc[i] = sum / (2 * w + 1) + 0.004
+	return loc
+
+## Attaques jouables : [temps, force, grave, centre spectral, position dans le temps]
+func onsets() -> Array:
+	var v := novelty()
+	var spb := 60.0 / bpm
+	var out := []
+	var loc := _around(v)
 	if confidence > 0.09:
-		var g := 0
-		while true:
-			var t := phase + g * spb / 4.0
-			if t > length - 0.4:
-				break
-			var i := clampi(int(roundf((t - LAG) / dt)), 0, frames - 1)
-			var s := _peak(v, t, minf(0.028, spb / 10.0)) / loc[i]
-			if s > 1.2 and t > 0.05:
-				out.append([t, s * [1.5, 0.92, 1.2, 0.92][g % 4], _peak(low, t), centro[mini(i + 1, frames - 1)], g % 16, g])
-			g += 1
+		var three := triplets(v, loc)
+		for b in ceili((length - 0.4 - phase) / spb):
+			var tri: bool = three[mini(b / 8, three.size() - 1)]
+			for k in 3 if tri else 4:
+				var t := phase + (b + k / (3.0 if tri else 4.0)) * spb
+				if t > length - 0.4:
+					break
+				var i := clampi(int(roundf((t - LAG) / dt)), 0, frames - 1)
+				var s := _peak(v, t, minf(0.028, spb / 10.0)) / loc[i]
+				if s > 1.2 and t > 0.05:
+					var g: int = b * 4 + ([0, 1, 3][k] if tri else k)
+					out.append([t, s * ([1.5, 1.0, 1.15][k] if tri else [1.5, 0.92, 1.2, 0.92][k]), _peak(low, t), centro[mini(i + 1, frames - 1)], g % 16, g])
 	else:
 		# tempo flottant : on suit directement les attaques
 		for i in range(2, frames - 2):
@@ -644,6 +679,110 @@ func chart(on: Array, secs: Array, gates: Array, gap: float, level: float, doubl
 		last_t = o[0]
 	return out
 
+## Réglages d'une difficulté pour chart() : écart minimal, force exigée, accords, facile. Expert suit le tempo.
+func dense(lv: int, side: int) -> Array:
+	if lv == 3:
+		var q := 15.0 / bpm
+		while q < 0.072:     # au-delà, plus personne ne suit
+			q *= 2.0
+		return [[minf(q * 0.96, 0.15), 1.35, 2, false], [minf(q * 0.96, 0.13), 1.05, 2, false]][side]
+	return [[[0.42, 3.4, 0, true], [0.23, 2.6, 0, false], [0.155, 1.9, 1, false]], [[0.32, 2.8, 0, true], [0.185, 2.0, 1, false], [0.1, 1.35, 2, false]]][side][lv]
+
+## Côté Lune d'une carte faite par quelqu'un : la même, en miroir, avec des attaques que l'auteur avait laissées.
+func moon_of(sun: Array, on: Array, secs: Array, gates: Array) -> Array:
+	var out := []
+	var ts := []
+	var lanes := [[], [], [], []]
+	for q in sun:
+		out.append([q[0], 3 - q[1], q[2]])
+		lanes[3 - q[1]].append([q[0], q[0] + q[2]])
+		if ts.is_empty() or q[0] - ts[-1] > 0.004:
+			ts.append(q[0])
+	if ts.size() < 2:
+		return out
+	var gaps := range(1, ts.size()).map(func(i): return ts[i] - ts[i - 1])
+	gaps.sort()
+	var gap := clampf(gaps[int(gaps.size() * 0.15)] * 0.92, 0.07, 0.45)     # jamais plus serré que la carte
+	var same := maxf(0.17, gap)
+	var left := int(sun.size() * 0.22)
+	var order := on.duplicate()
+	order.sort_custom(func(a, b): return a[1] > b[1])
+	for o in order:
+		if left <= 0:
+			break
+		var t: float = snappedf(o[0], 0.0001)
+		var c := 0.6
+		for s in secs:
+			if s.t <= t + 0.02:
+				c = s.intensity
+		if c < 0.45 or t < ts[0] or t > ts[-1] or gates.any(func(g): return t > g - 0.1 and t < g + 0.3):
+			continue
+		var i: int = ts.bsearch(t)
+		if (i < ts.size() and ts[i] - t < gap) or (i > 0 and t - ts[i - 1] < gap):
+			continue
+		var best := -1
+		var room := same
+		for l in 4:
+			var j: int = lanes[l].bsearch_custom([t, t], func(x, y): return x[0] < y[0])
+			var r := 9.0
+			if j < lanes[l].size():
+				r = lanes[l][j][0] - t
+			if j > 0:
+				r = minf(r, t - lanes[l][j - 1][1])
+			if r > room:
+				room = r
+				best = l
+		if best < 0:
+			continue
+		ts.insert(i, t)
+		lanes[best].insert(lanes[best].bsearch_custom([t, t], func(x, y): return x[0] < y[0]), [t, t])
+		out.append([t, best, 0.0])
+		left -= 1
+	out.sort_custom(func(a, b): return a[0] < b[0] if a[0] != b[0] else a[1] < b[1])
+	return out
+
+## Élargit les attaques : un décalage d'une demi-image ne doit pas les faire se rater.
+static func _blur(v: PackedFloat32Array) -> PackedFloat32Array:
+	var o := v.duplicate()
+	for i in range(2, v.size() - 2):
+		o[i] = v[i] * 0.375 + (v[i - 1] + v[i + 1]) * 0.25 + (v[i - 2] + v[i + 2]) * 0.0625
+	return o
+
+## Avance d'une autre version de la même musique, en secondes : [écart, ressemblance de 0 à 1].
+func gap_with(o) -> Array:
+	var a := _blur(novelty())
+	var b := _blur(o.novelty())
+	var n := mini(mini(a.size(), b.size()), int(90.0 / dt))
+	var most := mini(int(2.0 / dt), n / 4)
+	var all := PackedFloat32Array()
+	for d in range(-most, most + 1):     # le début compte : c'est lui qui départage une musique en boucle
+		var s := 0.0
+		for i in range(maxi(0, -d), mini(n, b.size() - d)):
+			s += a[i] * b[i + d]
+		all.append(s)
+	var top := 0.0
+	for s in all:
+		top = maxf(top, s)
+	var at := most * 9
+	for k in all.size():     # à égalité, le plus petit écart
+		if all[k] >= top * 0.985 and absi(k - most) < absi(at):
+			at = k - most
+	while at + most + 1 < all.size() and all[at + most + 1] > all[at + most]:
+		at += 1
+	while at + most > 0 and all[at + most - 1] > all[at + most]:
+		at -= 1
+	var best := all[at + most]
+	var ea := 0.0
+	var eb := 0.0
+	for i in range(maxi(0, -at), mini(n, b.size() - at)):
+		ea += a[i] * a[i]
+		eb += b[i + at] * b[i + at]
+	var k := at + most
+	var f := 0.0
+	if k > 0 and k < all.size() - 1 and all[k - 1] + all[k + 1] < 2.0 * all[k]:
+		f = 0.5 * (all[k - 1] - all[k + 1]) / (all[k - 1] - 2.0 * all[k] + all[k + 1])
+	return [(at + f) * dt, best / maxf(0.000001, sqrt(ea * eb))]
+
 ## Morceau complet à partir de l'audio seul.
 func auto_song(empty := false) -> Dictionary:
 	find_tempo()
@@ -664,7 +803,10 @@ func auto_song(empty := false) -> Dictionary:
 	if empty:
 		return {"bpm": bpm, "beats": beats, "sections": secs, "gates": gates, "order": [], "charts": {}}
 	var on := onsets()
-	return {"bpm": bpm, "beats": beats, "sections": secs, "gates": gates, "order": ["facile", "normal", "difficile"], "charts": {
-		"facile": {"soleil": chart(on, secs, gates, 0.42, 3.4, 0, true), "lune": chart(on, secs, gates, 0.32, 2.8, 0, true)},
-		"normal": {"soleil": chart(on, secs, gates, 0.23, 2.6, 0, false), "lune": chart(on, secs, gates, 0.185, 2.0, 1, false)},
-		"difficile": {"soleil": chart(on, secs, gates, 0.155, 1.9, 1, false), "lune": chart(on, secs, gates, 0.1, 1.35, 2, false)}}}
+	var o := {"bpm": bpm, "beats": beats, "sections": secs, "gates": gates, "order": ["facile", "normal", "difficile", "Expert"], "charts": {}}
+	for k in 4:
+		o.charts[o.order[k]] = {}
+		for sd in 2:
+			var p := dense(k, sd)
+			o.charts[o.order[k]][["soleil", "lune"][sd]] = chart(on, secs, gates, p[0], p[1], p[2], p[3])
+	return o

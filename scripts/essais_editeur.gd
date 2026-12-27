@@ -471,7 +471,7 @@ func ecran() -> void:
 	check(n.cur == "normal", "difficulté suivante")
 	# couleurs, auteur
 	key(m, KEY_I)
-	for i in 4:
+	for i in 5:
 		key(m, KEY_DOWN)
 	var c0: String = n.e.colors[0]
 	key(m, KEY_RIGHT)
@@ -484,7 +484,7 @@ func ecran() -> void:
 	check(m.an != null and m.an.frames > 1000, "analyse")
 	for sd in 2:
 		key(m, KEY_L)
-		m.row = 2 - sd
+		m.row = 3 - sd
 		key(m, KEY_ENTER)
 		t0 = Time.get_ticks_msec()
 		while m.job and Time.get_ticks_msec() - t0 < 20000:
@@ -544,6 +544,234 @@ func ecran() -> void:
 	wipe(n.id)
 
 ## Horloge, enregistrement en direct et essai, sur la vraie sortie audio.
+## Mêmes outils sur la bibliothèque du profil : triolets trouvés, bifurcations, Lune, recalage. Un morceau sur `args[2]`, à partir de `args[3]`.
+func reelles() -> void:
+	var A = load("res://scripts/analyse.gd")
+	for i in range(int(args[3]), Game.songs.size(), int(args[2])):
+		var s: Dictionary = Game.songs[i]
+		if s.kind != "carte" or s.duration > 330.0:
+			continue
+		Game.ensure(i)
+		var t0 := Time.get_ticks_msec()
+		var st: AudioStream = Game.stream_of(s)
+		var a = A.new()
+		a.run(st)
+		var n = NIVEAU.new()
+		n.id = s.id
+		n.length = st.get_length()
+		n.e = NIVEAU.propre(s)
+		n.e.n = 0
+		n.cur = n.e.order[0]
+		n.grid()
+		a.bpm = 60.0 / n.e.timing[0][1]
+		a.phase = n.beats[0]
+		a.confidence = 1.0 if n.e.timing.size() == 1 else 0.0
+		var tr: Array = a.triplets(a.novelty(), a._around(a.novelty())) if a.confidence > 0.0 else []
+		var t3 := 0
+		var t4 := 0
+		for q in n.e.charts[n.e.order[-1]].soleil:
+			var u: float = fposmod(n.u_of(q[0]), 1.0)
+			u = minf(u, 1.0 - u)
+			t3 += 1 if absf(u - 1.0 / 3.0) < 0.02 else 0
+			t4 += 1 if absf(u - 0.25) < 0.02 or absf(u - 0.5) < 0.02 else 0
+		var g: Array = n.crossroads()
+		var on: Array = a.onsets()
+		var moons := {}
+		for k in n.e.order:
+			moons[k] = a.moon_of(n.e.charts[k].soleil, on, n.e.sections, g)
+		n.moonrise(g, moons)
+		var k: String = n.e.order[-1]
+		var bad: Array = n.problems().filter(func(q): return q.bad and q.side == 1)
+		var was: Array = NIVEAU.made(NIVEAU.propre(s), n.length).problems().filter(func(q): return q.bad)
+		var b = A.new()
+		var w := AudioStreamWAV.new()
+		var pb := st.instantiate_playback()
+		pb.start(0.043)
+		var d := PackedByteArray()
+		while d.size() < 60 * int(AudioServer.get_mix_rate()) * 2:
+			var bf: PackedVector2Array = pb.mix_audio(1.0, 16384)
+			if bf.is_empty():
+				break
+			var q := PackedByteArray()
+			q.resize(bf.size() * 2)
+			for x in bf.size():
+				q.encode_s16(x * 2, int(clampf((bf[x].x + bf[x].y) * 0.5, -1.0, 1.0) * 32000.0))
+			d.append_array(q)
+		w.format = AudioStreamWAV.FORMAT_16_BITS
+		w.mix_rate = int(AudioServer.get_mix_rate())
+		w.data = d
+		b.run(w)
+		var gap: Array = a.gap_with(b)
+		print("%s : %d BPM, triolets %d/%d (carte : %d tiers, %d quarts), %d bifurcations, %s ★ %.1f → Lune %.1f (%d → %d notes), recalage %.1f ms %.2f, %d ms" % [s.title.left(24), n.main_bpm(), tr.count(true), tr.size(), t3, t4, g.size(), k.left(14), Game.difficulty(n.e.charts[k].soleil).star, Game.difficulty(n.e.charts[k].lune).star, n.e.charts[k].soleil.size(), n.e.charts[k].lune.size(), gap[0] * 1000.0, gap[1], Time.get_ticks_msec() - t0])
+		check(bad.size() <= was.size(), "Lune valable : %s" % [bad.slice(0, 3)])
+		check(g.size() > 0 and absf(gap[0] + 0.043) < 0.004, "bifurcations et recalage")
+
+## Outils de création : tempo à l'écoute, Lune d'une carte importée, musique remplacée, triolets, auteur gardé.
+func creation() -> void:
+	# triolets : 32 temps en quarts, 32 en tiers, puis de nouveau des quarts
+	var A = load("res://scripts/analyse.gd")
+	var pcm := PackedByteArray()
+	pcm.resize(48000 * 2 * 50)
+	var put := func(t: float, amp: float):
+		var i0 := int(t * 48000.0)
+		for i in 1800:
+			pcm.encode_s16((i0 + i) * 2, int(clampf((randf() * 2.0 - 1.0) * amp * exp(-i / 350.0), -1.0, 1.0) * 30000.0))
+	for b in 96:
+		for k in (3 if b >= 32 and b < 64 else 4):
+			put.call(0.3 + (b + k / (3.0 if b >= 32 and b < 64 else 4.0)) * 0.5, 0.9 if k == 0 else 0.6)
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = 48000
+	w.data = pcm
+	var a = A.new()
+	a.run(w)
+	a.bpm = 120.0
+	a.phase = 0.3
+	a.confidence = 1.0
+	var on: Array = a.onsets()
+	var tri := on.filter(func(o): return o[0] > 16.35 and o[0] < 32.2)
+	var off := tri.filter(func(o): return absf(fposmod((o[0] - 0.3) * 6.0 + 0.5, 1.0) - 0.5) > 0.05).size()
+	var quart := on.filter(func(o): return (o[0] < 16.2 or o[0] > 32.4) and absf(fposmod((o[0] - 0.3) * 8.0 + 0.5, 1.0) - 0.5) > 0.05).size()
+	check(tri.size() > 80 and off == 0 and quart == 0, "triolets : %d attaques, %d hors tiers, %d hors quarts" % [tri.size(), off, quart])
+	for q in [[120.0, 0.12], [174.0, 0.0828], [230.0, 0.1252]]:
+		a.bpm = q[0]
+		check(absf(a.dense(3, 0)[0] - q[1]) < 0.001, "Expert à %d : %.4f" % [q[0], a.dense(3, 0)[0]])
+	# musique importée : quatre difficultés, de plus en plus denses
+	Importer.mode = "auto"
+	var r: Dictionary = Importer.import_path(args[2])
+	Importer.mode = ""
+	check(r.ids.size() == 1, "import %s" % [r])
+	Game.load_library()
+	var i := Game.index_of(r.ids[0])
+	var c: Array = Game.songs[i].order.map(func(k): return Game.songs[i].charts[k].soleil.size())
+	check(c.size() == 4 and c[0] < c[1] and c[1] < c[2] and c[2] <= c[3], "densités %s %s" % [Game.songs[i].order, c])
+	# auteur gardé d'une copie à l'autre
+	Game.songs[i].recu = "Zed"
+	Game.opt.auteur = "Moi"
+	var id2: String = NIVEAU.copie(i, false)
+	Game.load_library()
+	check(Game.songs[Game.index_of(id2)].dapres == "Zed" and Game.songs[Game.index_of(id2)].mapper == "Moi", "auteur cité")
+	var id3: String = NIVEAU.copie(Game.index_of(id2), false)
+	Game.load_library()
+	check(Game.songs[Game.index_of(id3)].dapres == "Zed", "auteur cité après deux copies")
+	check(NIVEAU.pack(id3, "user://c.eclipse") and NIVEAU.unpack("user://c.eclipse").niveau.e.dapres == "Zed", "auteur dans le fichier partagé")
+	# version ÉCLIPSE : la carte n'a qu'un côté
+	var n = NIVEAU.new()
+	n.open(id3)
+	for k in n.e.charts:
+		n.e.charts[k] = {"soleil": n.e.charts[k].soleil, "lune": []}
+	n.e.gates = []
+	n.save()
+	Game.load_library()
+	main.edit_level(id3, {"eclipse": true})
+	await wait(0.1)
+	await ready_screen()
+	var m = main.screen
+	var t0 := Time.get_ticks_msec()
+	while (m.n.e.gates.is_empty() or m.job) and Time.get_ticks_msec() - t0 < 30000:
+		await get_tree().process_frame
+	n = m.n
+	for k in n.e.order:
+		var s: int = n.e.charts[k].soleil.size()
+		var l: int = n.e.charts[k].lune.size()
+		var close := 9.0
+		for x in range(1, l):
+			var g: float = n.e.charts[k].lune[x][0] - n.e.charts[k].lune[x - 1][0]
+			close = minf(close, g if g > 0.004 else 9.0)
+		check(l >= s and l <= s * 1.23 and close > 0.069, "Lune %s : %d pour %d, écart %.3f" % [k, l, s, close])
+	m._check()
+	check(n.e.gates.size() > 0 and not m.issues.any(func(q): return q.bad), "bifurcations %s, erreurs %s" % [n.e.gates, m.issues.filter(func(q): return q.bad).slice(0, 3)])
+	check(n.e.gates.all(func(g): return not n.e.charts.values().any(func(x): return x.soleil.any(func(q): return q[2] > 0.0 and q[0] <= g and q[0] + q[2] > g + 0.02))), "aucune tenue coupée")
+	key(m, KEY_Z, "c")
+	check(n.e.gates.is_empty() and n.notes(1).is_empty(), "un seul Ctrl Z")
+	key(m, KEY_Y, "c")
+	# tempo à l'écoute
+	var spb: float = n.e.timing[0][1]
+	var first: float = n.notes(0)[0][0]
+	key(m, KEY_T)
+	key(m, KEY_DOWN)
+	key(m, KEY_RIGHT)
+	check(absf(n.e.timing[0][1] - spb / 2.0) < 0.0001 and n.notes(0)[0][0] == first, "tempo doublé, notes en place")
+	key(m, KEY_LEFT)
+	key(m, KEY_DOWN)
+	var s0: float = n.e.timing[0][0]
+	key(m, KEY_RIGHT)
+	check(n.e.timing[0][0] > s0 and n.e.timing[0][0] - s0 < 0.0016, "départ au millième : %.4f" % (n.e.timing[0][0] - s0))
+	s0 = n.e.timing[0][0]
+	key(m, KEY_LEFT, "s")
+	check(absf(n.e.timing[0][0] - s0 + 0.01) < 0.0002, "départ, Maj : %.4f" % (n.e.timing[0][0] - s0))
+	m.now = 8.0
+	key(m, KEY_SPACE)
+	check(m.playing and m.panel == "tempo" and m.loop.size() == 2 and m.loop[0] <= 8.0 and absf(m.loop[1] - m.loop[0] - 8.0 * spb) < 0.01, "boucle %s" % [m.loop])
+	m.now = m.loop[1] + 0.01
+	await wait(0.1)
+	check(m.playing and m.now < m.loop[0] + 0.5, "la boucle repart : %.2f" % m.now)
+	key(m, KEY_M)
+	check(not m.tic and not m.st.metro, "clic coupé ici seulement")
+	key(m, KEY_ESCAPE)
+	check(not m.playing and m.panel == "", "fermer arrête l'écoute")
+	while n.dirty() and n.step_back():
+		pass
+	# musique remplacée : la même, avec 250 ms de silence devant
+	var str2: AudioStream = m.st.stream
+	var pb := str2.instantiate_playback()
+	pb.start(0.0)
+	var rate := int(AudioServer.get_mix_rate())
+	var d2 := PackedByteArray()
+	d2.resize(rate / 4 * 2)
+	while d2.size() < str2.get_length() * rate * 2.0 - 8.0:
+		var bf: PackedVector2Array = pb.mix_audio(1.0, 16384)
+		if bf.is_empty():
+			break
+		var q := PackedByteArray()
+		q.resize(bf.size() * 2)
+		for x in bf.size():
+			q.encode_s16(x * 2, int(clampf((bf[x].x + bf[x].y) * 0.5, -1.0, 1.0) * 32000.0))
+		d2.append_array(q)
+	pb.stop()
+	var wv := AudioStreamWAV.new()
+	wv.format = AudioStreamWAV.FORMAT_16_BITS
+	wv.mix_rate = rate
+	wv.data = d2
+	wv.save_to_wav("user://autre.wav")
+	first = n.notes(0)[0][0]
+	var u0: float = n.u_of(first)
+	m.change_music(ProjectSettings.globalize_path("user://autre.wav"))
+	t0 = Time.get_ticks_msec()
+	while m.job and Time.get_ticks_msec() - t0 < 60000:
+		await get_tree().process_frame
+	await get_tree().process_frame
+	var moved: float = n.notes(0)[0][0] - first
+	check(absf(moved - 0.25) < 0.004, "musique recalée de %.4f, %s" % [moved, m.status])
+	check(absf(n.u_of(n.notes(0)[0][0]) - u0) < 0.02 or absf(fposmod(n.u_of(n.notes(0)[0][0]) - u0, 1.0)) < 0.02, "grille recalée aussi")
+	check(n.audio.ends_with(".wav") and not n.dirty(), "enregistré avec la nouvelle musique")
+	check(NIVEAU.pack(id3, "user://c.eclipse") and not NIVEAU.unpack("user://c.eclipse").is_empty(), "le fichier partagé reste lisible")
+	var n4 = NIVEAU.new()
+	check(n4.open(id3) and absf(n4.length - n.length) < 0.01, "rouvert avec la nouvelle musique")
+	m.change_music("res://project.godot")
+	while m.job:
+		await get_tree().process_frame
+	await get_tree().process_frame
+	check(m.status == Game.t("Ce fichier audio est illisible"), "faux fichier refusé : " + m.status)
+	if args.size() > 3:
+		m._open("tempo")
+		m.now = 9.0
+		await wait(0.6)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(args[3].path_join("tempo.png"))
+		m._open("fiche")
+		await wait(0.6)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(args[3].path_join("fiche.png"))
+		m._eclipse()
+		while m.job:
+			await get_tree().process_frame
+		await get_tree().process_frame
+		m.now = n.e.gates[0] - 1.0
+		await wait(0.6)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(args[3].path_join("lune.png"))
+
 func parcours() -> void:
 	var m = await opened(1)
 	var n = m.n

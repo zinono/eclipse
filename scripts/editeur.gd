@@ -49,6 +49,8 @@ var stale := false
 var draft_t := 0.0
 var frame_us := 0
 var leaving := false
+var loop: Array = []         # passage écouté en boucle pendant le réglage du tempo
+var tic := true              # clic du tempo pendant ce réglage
 
 func _ready() -> void:
 	z_index = 110
@@ -74,7 +76,11 @@ func _ready() -> void:
 			_listen(a, keep)
 	else:
 		_heard(an)
-	if st.has("say"):
+	if st.has("eclipse"):
+		_say(Game.t("Création de la Lune et des bifurcations"))
+	elif not st.has("back") and _heavy() > 20.0:
+		_say(Game.t("Musique lourde (%s Mo) : pour publier, 20 Mo au plus. Remplace-la par un mp3 dans la Fiche (I)") % num(_heavy(), 0))
+	elif st.has("say"):
 		_say(st.say)
 		st.erase("say")
 	elif n.dirty() and not st.has("back"):
@@ -95,6 +101,9 @@ func _listen(a, keep: String) -> void:
 func _heard(a) -> void:
 	an = a
 	st.an = a
+	if st.has("eclipse"):
+		st.erase("eclipse")
+		_eclipse.call_deferred()
 	var o := Array(a.energy)
 	o.sort()
 	peak = maxf(0.0001, o[int(o.size() * 0.97)]) if not o.is_empty() else 1.0
@@ -128,6 +137,11 @@ func _exit_tree() -> void:
 func _notification(w: int) -> void:
 	if w == NOTIFICATION_WM_CLOSE_REQUEST and n and not leaving:
 		n.draft()
+
+## Poids de la musique, en Mo.
+func _heavy() -> float:
+	var f := FileAccess.open(n.path_of(n.id).path_join(n.audio), FileAccess.READ) if n.base == "" else null
+	return f.get_length() / 1048576.0 if f else 0.0
 
 func _say(s: String) -> void:
 	status = s
@@ -167,6 +181,8 @@ func _process(dt: float) -> void:
 		job.wait_to_finish()
 		job = null
 		job_done.call()
+	if playing and panel == "tempo" and not loop.is_empty() and now >= loop[1]:
+		play(loop[0])
 	if playing:
 		var v: float = SPEEDS[st.speed]
 		now += dt * v
@@ -192,10 +208,10 @@ func _process(dt: float) -> void:
 			draft_t = 0.0
 			n.draft()
 	var p := Vector2(960, PY)
-	if panel != "":
+	if not panel in ["", "tempo"]:
 		p = Vector2(960, row_y(row - _first()) - 13) if panel != "aide" else Vector2(960, 130)
 	pos = pos.lerp(p, 1.0 - exp(-dt * 13.0))
-	kk = lerpf(kk, (0.95 if side == 1 else -0.95) if panel == "" else 0.0, 1.0 - exp(-dt * 7.0))
+	kk = lerpf(kk, (0.95 if side == 1 else -0.95) if panel == "" else (-0.95 if panel == "tempo" else 0.0), 1.0 - exp(-dt * 7.0))
 	paint(60.0)
 
 ## Son des notes et du tempo, joués avec l'avance qu'il faut pour tomber sur la musique.
@@ -214,7 +230,7 @@ func _ring(raw: float) -> void:
 	if u != last_u:
 		last_u = u
 		main.pulse(1.0)
-		if st.metro or (not rec.is_empty() and raw < rec.from - 0.05):
+		if (tic if panel == "tempo" else st.metro) or (not rec.is_empty() and raw < rec.from - 0.05):
 			main.sfx["tick"].pitch_scale = 1.35 if u >= 0 and u < n.bars.size() and n.bars[int(u)] else 1.0
 			main.play_sfx("tick")
 
@@ -398,7 +414,8 @@ func _erase(p: Vector2) -> void:
 func wheel(d: int, e: InputEventMouse) -> void:
 	if e.ctrl_pressed:
 		zoom = clampf(zoom * pow(1.15, d), 80.0, 1800.0)
-	elif panel == "":
+	elif panel in ["", "tempo"]:
+		loop = []
 		if playing:
 			jump(n.t_of(n.u_of(now) + d * 2.0))
 		else:
@@ -456,12 +473,12 @@ func _input(e: InputEvent) -> void:
 		mouse = make_input_local(e).position
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			if panel == "":
+			if panel in ["", "tempo"]:
 				wheel(1, e)
 			else:
 				_step(-1)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			if panel == "":
+			if panel in ["", "tempo"]:
 				wheel(-1, e)
 			else:
 				_step(1)
@@ -682,6 +699,7 @@ func _open(p: String) -> void:
 	panel_t = 0.0
 	row = 0
 	edit = {}
+	loop = []
 	hot.clear()
 	if p == "diffs":
 		row = n.e.order.find(n.cur)
@@ -701,13 +719,17 @@ func rows() -> Array:
 			for q in [["Titre", "title"], ["Artiste", "artist"], ["Auteur du niveau", "mapper"]]:
 				o.append({"l": Game.t(q[0]), "v": n.e[q[1]] if n.e[q[1]] != "" else "—", "txt": n.e[q[1]], "done": _named.bind(q[1])})
 			o.append({"l": Game.t("Extrait du menu"), "v": Game.t("à partir de %s") % clock(n.e.preview), "go": func(): n.set_field("preview", snappedf(now, 0.01)), "hint": "Entrée : prendre la position actuelle"})
+			o.append({"l": Game.t("Musique"), "v": Game.t("Remplacer") if n.base != "" else Game.t("Remplacer (%s, %s Mo)") % [n.audio.get_extension(), num(_heavy(), 1)], "go": _music, "hint": "Un autre fichier de la même musique : les notes sont gardées et recalées"})
+			if n.e.dapres != "":
+				o.append({"l": Game.t("D’après la carte de"), "v": n.e.dapres})
 			for k in 2:
 				o.append({"l": Game.t(["Couleur du Soleil", "Couleur de la Lune"][k]), "v": "■■■", "col": Color(n.e.colors[k]), "ch": _hue.bind(k)})
 		"tempo":
 			var k: int = n.tempo_at(now)
 			var tm: Array = n.e.timing[k]
 			o.append({"l": Game.t("Tempo"), "v": Game.t("%s BPM") % num(60.0 / tm[1]), "ch": func(d): _bpm(k, 60.0 / tm[1] + d), "txt": num(60.0 / tm[1]), "done": func(s): _bpm(k, s.replace(",", ".").to_float()), "hint": "Flèches : ±1. Entrée : taper la valeur exacte"})
-			o.append({"l": Game.t("Premier temps"), "v": Game.t("%d ms") % roundi(tm[0] * 1000.0), "ch": func(d): _start(k, tm[0] + d * 0.005), "txt": str(roundi(tm[0] * 1000.0)), "done": func(s): _start(k, s.to_float() / 1000.0), "hint": "Flèches : ±5 ms. Active le clic du tempo (M) pour vérifier à l’oreille"})
+			o.append({"l": Game.t("Moitié ou double"), "v": "", "two": true, "ch": func(d): _half(k, d), "hint": "Les notes restent en place, seule la grille change"})
+			o.append({"l": Game.t("Premier temps"), "v": Game.t("%d ms") % roundi(tm[0] * 1000.0), "ch": func(d): _start(k, tm[0] + d * 0.001), "txt": str(roundi(tm[0] * 1000.0)), "done": func(s): _start(k, s.to_float() / 1000.0), "hint": "Flèches : ±1 ms, avec Maj ±10. Le clic doit tomber pile sur la musique"})
 			o.append({"l": Game.t("Taper le rythme"), "v": Game.t("Lancer"), "go": _tap_start, "hint": "Tape une touche sur chaque temps, au moins 8 fois"})
 			o.append({"l": Game.t("Détecter le tempo"), "v": Game.t("Lancer"), "go": _detect, "hint": "Remplace tous les changements de tempo"})
 			o.append({"l": Game.t("Quand le tempo change"), "v": Game.t("les notes suivent") if follow else Game.t("les notes restent"), "ch": func(_d): follow = not follow})
@@ -744,6 +766,7 @@ func rows() -> Array:
 			if sk > 0:
 				o.append({"l": Game.t("Retirer cette section"), "v": Game.t("Supprimer"), "go": func(): n.drop_section(sk); _open("")})
 		"outils":
+			o.append({"l": Game.t("Version ÉCLIPSE"), "v": Game.t("Lancer"), "go": _eclipse, "hint": "Pose les bifurcations et la Lune de toutes les difficultés, à partir de leurs notes"})
 			o.append({"l": Game.t("Copier le Soleil sur la Lune"), "v": Game.t("Lancer"), "go": func(): _fill(1, n.notes(0))})
 			o.append({"l": Game.t("Générer la Lune"), "v": Game.t("Lancer"), "go": _make.bind(1), "hint": "Écrit les notes d’après la musique, à la place de celles du côté"})
 			o.append({"l": Game.t("Générer le Soleil"), "v": Game.t("Lancer"), "go": _make.bind(0), "hint": "Écrit les notes d’après la musique, à la place de celles du côté"})
@@ -801,11 +824,19 @@ func _panel_key(e: InputEventKey) -> void:
 		KEY_UP, KEY_DOWN:
 			_step(1 if e.keycode == KEY_DOWN else -1)
 			main.play_sfx("move")
-		KEY_LEFT, KEY_RIGHT: _alter(row, 1 if e.keycode == KEY_RIGHT else -1)
+		KEY_LEFT, KEY_RIGHT: _alter(row, (1 if e.keycode == KEY_RIGHT else -1) * (10 if e.shift_pressed and panel == "tempo" and row == 2 else 1))
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
-			if not e.echo:
+			if e.echo:
+				pass
+			elif e.keycode == KEY_SPACE and panel == "tempo":
+				_loop()
+			else:
 				_do(row)
-		KEY_M: st.metro = not st.metro
+		KEY_M:
+			if panel == "tempo":
+				tic = not tic
+			else:
+				st.metro = not st.metro
 		KEY_F11: _full()
 
 func _alter(i: int, d: int) -> void:
@@ -877,15 +908,12 @@ func _make(sd: int) -> void:
 	if an == null:
 		_say(Game.t("Analyse de la musique en cours"))
 		return
-	var lv: int = Game.DIFFS.find(n.cur)
+	var lv: int = 3 if n.cur.to_lower().begins_with("expert") else Game.DIFFS.find(n.cur)
 	if lv < 0:
 		lv = 1 if star < 0.1 else (0 if star < 1.2 else (1 if star < 2.4 else 2))
-	var p: Array = [[[0.42, 3.4, 0, true], [0.23, 2.6, 0, false], [0.155, 1.9, 1, false]], [[0.32, 2.8, 0, true], [0.185, 2.0, 1, false], [0.1, 1.35, 2, false]]][sd][lv]
-	var tm: Array = n.e.timing
-	var one := tm.size() == 1
-	an.bpm = 60.0 / tm[0][1]
-	an.phase = n.beats[0]
-	an.confidence = 1.0 if one else 0.0
+	_tune()
+	var one: bool = n.e.timing.size() == 1
+	var p: Array = an.dense(lv, sd)
 	var secs: Array = n.e.sections
 	var gates: Array = n.e.gates
 	var out := []
@@ -897,7 +925,100 @@ func _make(sd: int) -> void:
 			_fill(sd, a)):
 		_say(Game.t("Création des notes"))
 
+## L'analyse suit le tempo du niveau.
+func _tune() -> void:
+	an.bpm = 60.0 / n.e.timing[0][1]
+	an.phase = n.beats[0]
+	an.confidence = 1.0 if n.e.timing.size() == 1 else 0.0
+
+## Donne à une carte à un seul côté ses bifurcations et sa Lune.
+func _eclipse() -> void:
+	if an == null:
+		_say(Game.t("Analyse de la musique en cours"))
+		return
+	_tune()
+	var g := []
+	var moons := {}
+	var charts: Dictionary = n.e.charts.duplicate()
+	var secs: Array = n.e.sections
+	if _work(func():
+			g.append_array(n.crossroads())
+			var on: Array = an.onsets()
+			for k in charts:
+				moons[k] = an.moon_of(charts[k].soleil, on, secs, g), func():
+			n.moonrise(g, moons)
+			_open("")
+			_say(Game.t("Lune et %d bifurcations créées. F5 pour essayer, Ctrl Z pour revenir") % g.size())):
+		_say(Game.t("Création de la Lune et des bifurcations"))
+
+# ---------------------------------------------------------------- musique
+func _music() -> void:
+	DisplayServer.file_dialog_show(Game.t("Choisir une musique"), OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+		PackedStringArray([Game.t("*.mp3,*.ogg,*.wav,*.flac;Musiques")]),
+		func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): change_music(paths[0]))
+
+## Lit l'autre fichier, retrouve son avance sur l'ancien, et recale tout.
+func change_music(p: String) -> void:
+	if an == null:
+		_say(Game.t("Analyse de la musique en cours"))
+		return
+	var o := {}
+	var was = an
+	if _work(func():
+			var by := FileAccess.get_file_as_bytes(p)
+			var ext := p.get_extension().to_lower()
+			var fl = load("res://scripts/flac.gd")
+			if fl.start_of(by) >= 0:
+				by = fl.new().to_wav(by)
+				ext = "wav"
+			o.st = Importer.decode(ext, by)
+			if o.st == null or o.st.get_length() < 5.0:
+				return
+			o.an = load("res://scripts/analyse.gd").new()
+			o.an.run(o.st)
+			o.gap = was.gap_with(o.an)
+			o.by = by
+			o.ext = ext, func():
+			if not o.has("gap"):
+				_say(Game.t("Ce fichier audio est illisible"))
+				return
+			var same: bool = o.gap[1] > 0.5
+			var d: float = o.gap[0] if same else 0.0
+			if n.last_note() + d > o.st.get_length():
+				_say(Game.t("Musique trop courte : la dernière note est à %s") % clock(n.last_note()))
+				return
+			main.music.stop()
+			if not n.change_music(o.by, o.ext, o.st.get_length(), d):
+				_say(Game.t("Enregistrement impossible : le disque est plein ou protégé"))
+				return
+			st.stream = o.st
+			o.an.keep(n.path_of(n.id).path_join("analyse.bin"))
+			_heard(o.an)
+			Game.load_library()
+			_sound()
+			sel = {}
+			now = minf(now, n.length)
+			_say((Game.t("Musique remplacée, notes recalées de %+d ms") % roundi(d * 1000.0)) if same else Game.t("Musique remplacée. Elle ne ressemble pas à l’ancienne : vérifie le tempo"))):
+		_say(Game.t("Lecture de la nouvelle musique"))
+
 # ---------------------------------------------------------------- tempo
+## Écoute deux mesures en boucle, avec le clic.
+func _loop() -> void:
+	if playing:
+		stop()
+		return
+	var i := clampi(int(n.u_of(maxf(now, 0.0))), 0, n.beats.size() - 1)
+	while i > 0 and not n.bars[i]:
+		i -= 1
+	loop = [n.beats[i], n.beats[i + 8] if i + 8 < n.beats.size() else n.length - 0.3]
+	if loop[1] - loop[0] > 0.5:
+		play(loop[0])
+
+func _half(k: int, d: int) -> void:
+	var b: float = 60.0 / n.e.timing[k][1] * (2.0 if d > 0 else 0.5)
+	if b < 20.0 or b > 600.0 or not n.set_tempo(k, n.e.timing[k][0], 60.0 / b, false):
+		_say(Game.t("Tempo entre 20 et 600 BPM"))
+
 func _bpm(k: int, b: float) -> void:
 	if b < 20.0 or b > 600.0 or not n.set_tempo(k, n.e.timing[k][0], 60.0 / b, follow):
 		_say(Game.t("Tempo entre 20 et 600 BPM"))
@@ -925,6 +1046,7 @@ func _find_sections() -> void:
 
 func _tap_start() -> void:
 	tapping = true
+	loop = []
 	taps.clear()
 	play(now)
 
@@ -1003,8 +1125,10 @@ func _draw() -> void:
 	hot.clear()
 	duals.clear()
 	draw_set_transform(Vector2.ZERO)
-	if panel == "":
+	if panel in ["", "tempo"]:
 		_draw_board()
+		if panel == "tempo":
+			_draw_tempo()
 	elif panel == "aide":
 		_draw_help()
 	else:
@@ -1038,7 +1162,8 @@ func _note(sd: int, f: Array, a := 1.0) -> void:
 func _draw_board() -> void:
 	var a := t_at(BOT)
 	var b := t_at(TOP)
-	for sd in 2:
+	var solo := panel == "tempo"     # la nuit laisse sa place aux réglages
+	for sd in 1 if solo else 2:
 		var ink := CHALK if sd == 1 else INK
 		draw_rect(Rect2(X0[sd], TOP, LANE * 4.0, BOT - TOP), fade(Color("05060d") if sd == 1 else INK, 0.35 if sd == 1 else 0.10))
 		for l in 5:
@@ -1061,7 +1186,8 @@ func _draw_board() -> void:
 			var al := (0.6 if n.bars[i] else 0.32) if k == 0 else 0.13
 			var h := 3.0 if k == 0 and n.bars[i] else 1.5
 			draw_rect(Rect2(X0[0], y - h / 2.0, LANE * 4.0, h), fade(INK, al))
-			draw_rect(Rect2(X0[1], y - h / 2.0, LANE * 4.0, h), fade(CHALK, al * 0.7))
+			if not solo:
+				draw_rect(Rect2(X0[1], y - h / 2.0, LANE * 4.0, h), fade(CHALK, al * 0.7))
 	# forme d'onde, le long de la frontière
 	if an != null:
 		var step := maxi(1, int(2.0 / (an.dt * zoom)))
@@ -1081,10 +1207,10 @@ func _draw_board() -> void:
 		var y := y_of(t)
 		if y > TOP and y < BOT:
 			draw_rect(Rect2(380, y - 2, 580, 4), INK)
-			draw_rect(Rect2(960, y - 2, 580, 4), CHALK)
+			draw_rect(Rect2(960, y - 2, 80 if solo else 580, 4), CHALK)
 	# notes
 	var hide: Dictionary = drag.sel if drag.get("k") == "erase" else (sel if drag.get("k") == "move" and (drag.du != 0.0 or drag.dl != 0 or drag.ds != 0) else {})
-	for sd in 2:
+	for sd in 1 if solo else 2:
 		var li: Array = n.notes(sd)
 		for i in range(n.from(li, a - longest[sd] - 0.01), li.size()):
 			if li[i][0] > b:
@@ -1101,7 +1227,7 @@ func _draw_board() -> void:
 		_note(drag.side, [drag.t, drag.lane, drag.dur], 0.75)
 	elif drag.get("k") == "box":
 		draw_rect(Rect2(Vector2(drag.p.x, y_of(drag.t)), Vector2.ZERO).expand(mouse), fade(GOLD, 0.25))
-	elif drag.is_empty() and rec.is_empty() and note_at(mouse) == null:
+	elif not solo and drag.is_empty() and rec.is_empty() and note_at(mouse) == null:
 		var q := spot(mouse)
 		if not q.is_empty() and gate_at(mouse) < 0.0:
 			_note(q[0], [cell(mouse), q[1], 0.0], 0.28)
@@ -1111,7 +1237,7 @@ func _draw_board() -> void:
 		var q: Array = rec.down[l]
 		_note(q[2], [q[0], l, maxf(0.0, now - q[0]) if now - q[1] > 0.22 else 0.0], 0.9)
 	# bifurcations
-	for g in n.e.gates + rec.get("gates", []):
+	for g in [] if solo else n.e.gates + rec.get("gates", []):
 		var y := y_of(drag.to if drag.get("k") == "gate" and drag.g == g else g)
 		if y > TOP and y < BOT:
 			draw_rect(Rect2(395, y - 3, 565, 6), INK)
@@ -1120,7 +1246,7 @@ func _draw_board() -> void:
 			draw_circle(Vector2(1525, y), 11, GOLD)
 			both(Game.bold, Vector2(960, y - 9), Game.t("Bifurcation"), 20)
 	# sections, au bord de la nuit
-	for k in n.e.sections.size():
+	for k in 0 if solo else n.e.sections.size():
 		var q: Dictionary = n.e.sections[k]
 		var y := y_of(q.t)
 		if y > TOP + 10 and y < BOT:
@@ -1128,13 +1254,14 @@ func _draw_board() -> void:
 			draw_rect(Rect2(1540, y - 1.5, 300, 3), fade(c, 0.8))
 			tx(Game.bold, 1560, y - 10, Game.fit(Game.bold, Game.t(q.name) if q.name != "" else Game.t(["Calme", "Montée", "DROP"][0 if q.intensity < 0.45 else (1 if q.intensity < 0.85 else 2)]), 24, 270), 24, c)
 			hot.append({"r": Rect2(1540, y - 38, 300, 44), "f": func(): sk = k; _open("section"), "back": func(): n.drop_section(k)})
-	for k in n.e.timing.size():
+	for k in 0 if solo else n.e.timing.size():
 		var y := y_of(n.e.timing[k][0])
 		if n.e.timing.size() > 1 and y > TOP + 10 and y < BOT:
 			tx(Game.bold, 1560, y + 26, Game.t("%s BPM") % num(60.0 / n.e.timing[k][1]), 20, fade(CHALK, 0.8))
 	# ligne de lecture
 	draw_rect(Rect2(380, PY - 2, 550, 4), RED if not rec.is_empty() else INK)
-	draw_rect(Rect2(990, PY - 2, 550, 4), Color("ff6a78") if not rec.is_empty() else CHALK)
+	if not solo:
+		draw_rect(Rect2(990, PY - 2, 550, 4), Color("ff6a78") if not rec.is_empty() else CHALK)
 	_draw_infos()
 
 func _draw_infos() -> void:
@@ -1145,6 +1272,8 @@ func _draw_infos() -> void:
 		both(Game.bold, Vector2(960, 92), str(ceili(left / n.spbs[0])) if left > 0.05 else Game.t("● Enregistrement"), 44)
 	else:
 		both(Game.bold, Vector2(960, 92), clock(maxf(now, 0.0)), 44)
+	if panel == "tempo":
+		return
 	both(Game.light, Vector2(960, 126), Game.t("Soleil") + "      " + Game.t("Lune"), 22)
 	var bad := issues.filter(func(q): return q.bad).size()
 	tx(Game.bold, 1830, 92, Game.t("%d à corriger") % bad if bad > 0 else (Game.t("%d à vérifier") % issues.size() if not issues.is_empty() else ""), 30, Color("ff6a78") if bad > 0 else GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1182,6 +1311,45 @@ func _draw_infos() -> void:
 			[[Game.t("K vérifier et partager"), func(): _check(); _open("verif")], [Game.t("H aide"), _open.bind("aide")], [Game.t("Échap menu"), quit]])
 	else:
 		_foot([[Game.t("Échap terminer"), _rec_stop]], [])
+
+## Tempo : la grille et la musique restent visibles, les réglages prennent la place de la Lune.
+func _draw_tempo() -> void:
+	tx(Game.bold, 1090, 160, Game.t("Tempo"), 64, CHALK)
+	var r := rows()
+	for i in r.size():
+		var q: Dictionary = r[i]
+		var on := i == row
+		var y := 246.0 + i * 62.0
+		var full := Rect2(1070, y - 40, 780, 58)
+		if on:
+			pill(full, ray())
+		var c := INK if on else CHALK
+		tx(Game.bold if on else Game.light, 1096, y, Game.fit(Game.bold, q.l, 30, 420), 30, c)
+		var v: String = q.v
+		if on and not edit.is_empty():
+			v = edit.buf + ("|" if fmod(real, 1.0) < 0.5 else "")
+		elif on and tapping:
+			var z := tap_fit(taps)
+			v = Game.t("%d frappes") % taps.size() if z.is_empty() else Game.t("%s BPM, Entrée pour garder") % num(60.0 / z[1])
+		if q.has("two"):
+			for k in 2:
+				var b := Rect2(1650 + k * 92, y - 32, 80, 42)
+				pill(b, fade(c, 0.28 if b.has_point(mouse) else 0.14))
+				tx(Game.bold, b.position.x + 20, y, ["÷2", "×2"][k], 28, c)
+				hot.append({"r": b, "f": func(): row = i; _alter(i, -1 if k == 0 else 1), "row": i})
+		elif q.has("ch") and (edit.is_empty() or not on):
+			var w := Game.bold.get_string_size(v, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+			tx(Game.bold, 1790, y, v, 30, c, HORIZONTAL_ALIGNMENT_RIGHT)
+			for k in 2:
+				var x: float = [1790.0 - w - 48.0, 1798.0][k]
+				tx(Game.bold, x + 10, y, "‹›"[k], 32, fade(c, 0.8))
+				hot.append({"r": Rect2(x - 6, y - 36, 48, 52), "f": func(): row = i; _alter(i, -1 if k == 0 else 1), "row": i})
+		else:
+			tx(Game.bold if on else Game.light, 1826, y, Game.fit(Game.bold, v, 30, 480), 30, c, HORIZONTAL_ALIGNMENT_RIGHT)
+		hot.append({"r": full, "f": func(): row = i; (_do(i) if not q.has("two") else null), "row": i})
+	if row < r.size() and r[row].has("hint"):
+		para(Game.light, 1096, 246.0 + r.size() * 62.0 + 10.0, Game.t(r[row].hint), 25, fade(CHALK, 0.85), 730, 2)
+	_foot([[Game.t("Espace écouter en boucle") if not playing else Game.t("Espace arrêter"), _loop], [Game.t("M couper le clic") if tic else Game.t("M remettre le clic"), func(): tic = not tic]], [[Game.t("Échap retour"), _open.bind("")]])
 
 func _draw_panel() -> void:
 	tx(Game.bold, 90, 150, Game.t(TITLES[panel]), 84, INK)

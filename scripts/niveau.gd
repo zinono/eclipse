@@ -52,7 +52,7 @@ static func _txt(x, most := 120) -> String:
 static func propre(d, strict := false) -> Dictionary:
 	if not d is Dictionary or not d.get("charts") is Dictionary or not d.get("order") is Array:
 		return {}
-	var o := {"title": _txt(d.get("title")), "artist": _txt(d.get("artist")), "genre": _txt(d.get("genre")), "mapper": _txt(d.get("mapper"))}
+	var o := {"title": _txt(d.get("title")), "artist": _txt(d.get("artist")), "genre": _txt(d.get("genre")), "mapper": _txt(d.get("mapper")), "dapres": _txt(d.get("dapres"), 80)}
 	if o.title == "":
 		o.title = "Sans titre"
 	o.order = []
@@ -224,7 +224,7 @@ func song() -> Dictionary:
 		s.enligne = true
 	if recu != "":
 		s.recu = recu
-	for k in ["title", "artist", "genre", "mapper", "colors", "preview", "gates", "sections", "timing"]:
+	for k in ["title", "artist", "genre", "mapper", "dapres", "colors", "preview", "gates", "sections", "timing"]:
 		s[k] = e[k]
 	s.beats = beats
 	s.bpm = main_bpm()
@@ -623,6 +623,98 @@ func drop_section(k: int) -> void:
 	e.sections = a
 	_after()
 
+## Bifurcations d'une carte qui n'en a pas : deux temps avant chaque changement, là où aucune difficulté n'est gênée.
+func crossroads() -> Array:
+	var want := []
+	for i in range(1, e.sections.size()):
+		want.append(e.sections[i].t - 2.0 * spbs[clampi(int(u_of(e.sections[i].t)), 0, spbs.size() - 1)])
+	var last := last_note()
+	if want.is_empty():
+		for i in range(1, int(last / 30.0)):
+			want.append(i * 30.0)
+	var out := []
+	var prev := 0.0
+	for w in want:
+		var at := int(u_of(maxf(0.0, w)))
+		var best := -1.0
+		var least := 60.0
+		for i in range(maxi(1, at - 8), mini(beats.size(), at + 5)):
+			var g: float = beats[i]
+			if g - prev < 13.0 or g < 6.0 or g > last - 10.0:
+				continue
+			var cost := absf(i - at) * 0.12
+			for k in e.charts:
+				for q in e.charts[k].soleil:
+					if q[0] > g + 0.16 or cost >= least:
+						break
+					if q[2] > 0.0 and q[0] + q[2] > g + 0.02 and q[0] <= g:
+						cost += 1.5
+					elif q[0] > g - 0.05:
+						cost += 0.5
+			if cost < least:
+				least = cost
+				best = g
+		if best > 0.0:
+			out.append(snappedf(best, 0.0001))
+			prev = best
+	return out
+
+## Pose d'un coup les bifurcations et le côté Lune de chaque difficulté.
+func moonrise(gates: Array, moons: Dictionary) -> void:
+	_push()
+	e.gates = gates
+	# une tenue à cheval sur une bifurcation s'arrête juste avant
+	var cut := func(a: Array) -> Array:
+		return a.map(func(q):
+			if q[2] > 0.0:
+				for g in gates:
+					if q[0] <= g and q[0] + q[2] > g + 0.02:
+						var d: float = g - 0.08 - q[0]
+						return [q[0], q[1], snappedf(d, 0.0001) if d > 0.1 else 0.0]
+			return q)
+	for k in moons:
+		if e.charts.has(k):
+			e.charts[k] = {"soleil": cut.call(e.charts[k].soleil), "lune": cut.call(moons[k].slice(0, MAX_NOTES))}
+	_after()
+
+## Remplace la musique en gardant tout le reste, décalé de `d` secondes, puis enregistre.
+func change_music(bytes: PackedByteArray, ext: String, len: float, d: float) -> bool:
+	var nm := "audio_%d.%s" % [int(Time.get_unix_time_from_system()), ext]
+	var f := FileAccess.open(path_of(id).path_join(nm), FileAccess.WRITE)
+	if f == null or not f.store_buffer(bytes):
+		return false
+	f.close()
+	audio = nm
+	base = ""
+	length = len
+	_push()
+	undo.clear()     # annuler rendrait les anciens instants sur la nouvelle musique
+	if absf(d) >= 0.002:
+		var go := func(t: float) -> float: return snappedf(clampf(t + d, 0.0, len - 0.05), 0.0001)
+		for k in e.charts:
+			for sd in SIDES:
+				e.charts[k][sd] = e.charts[k][sd].map(func(q): return [go.call(q[0]), q[1], q[2]])
+		e.gates = e.gates.map(go)
+		e.timing = e.timing.map(func(q): return [q[0] + d, q[1]])
+		e.sections = e.sections.map(func(q):
+			var z: Dictionary = q.duplicate()
+			z.t = go.call(q.t) if q.t > 0.0 else 0.0
+			return z)
+		e.preview = go.call(e.preview)
+	_after(true)
+	if not save():
+		return false
+	# les musiques dont plus aucune version ne se sert s'en vont
+	var used := {nm: true}
+	for v in DirAccess.get_files_at(path_of(id).path_join("versions")):
+		var o = read(path_of(id).path_join("versions").path_join(v))
+		if o is Dictionary:
+			used[str(o.get("audio", ""))] = true
+	for x in DirAccess.get_files_at(path_of(id)):
+		if x.begins_with("audio") and not used.has(x):
+			DirAccess.remove_absolute(path_of(id).path_join(x))
+	return true
+
 # ---------------------------------------------------------------- fiche, tempo, difficultés
 func set_field(field: String, v) -> void:
 	if e[field] == v:
@@ -838,6 +930,14 @@ static func copie(i: int, empty: bool) -> String:
 		c.gates = []
 	c.title = (Game.t("%s, mon niveau") if empty else Game.t("%s, ma version")) % c.title
 	c.mapper = me
+	# l'auteur des notes reste cité, même après plusieurs copies
+	var own: bool = s.kind == "perso" and s.get("recu", "") == ""
+	if empty:
+		c.dapres = ""
+	elif s.kind == "original":
+		c.dapres = "ÉCLIPSE"
+	elif c.dapres == "" and not own:
+		c.dapres = _txt(s.get("recu", "") if s.get("recu", "") != "" else raw.get("mapper", ""), 80)
 	var src := Game.stems_of(s)
 	var st: AudioStream = load("res://audio/%s_base.wav" % src) if src != "" else Game.stream_of(s)
 	if st == null:
@@ -868,7 +968,7 @@ static func pack(i: String, to: String) -> bool:
 	z.close_file()
 	if au != "":
 		var b := FileAccess.get_file_as_bytes(path_of(i).path_join(au))
-		ok = ok and not b.is_empty() and z.start_file(au) == OK and z.write_file(b) == OK
+		ok = ok and not b.is_empty() and z.start_file("audio." + au.get_extension()) == OK and z.write_file(b) == OK
 		z.close_file()
 	z.close()
 	if not ok:

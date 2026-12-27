@@ -523,11 +523,11 @@ func mixed(id: String) -> AudioStream:
 	return s
 
 ## Ouvre l'éditeur sur un niveau modifiable.
-func edit_level(id: String) -> bool:
+func edit_level(id: String, more := {}) -> bool:
 	var n = load("res://scripts/niveau.gd").new()
 	if busy or Game.index_of(id) < 0 or not n.open(id):
 		return false
-	show_editor({"n": n})
+	show_editor({"n": n}.merged(more))
 	return true
 
 func show_editor(st: Dictionary) -> void:

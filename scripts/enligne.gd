@@ -316,8 +316,18 @@ func _publish(id: String) -> void:
 	if not bad.is_empty():
 		tell(Game.t("À corriger dans l’éditeur avant de publier : %s") % str(Game.t(bad[0].text)))
 		return
+	# déjà en ligne avec d'autres notes : les scores de ces difficultés quitteront le classement
+	var lost_scores := ""
+	if Game.songs[i].get("enligne", false):
+		var r := await Reseau.ask("GET", "/v1/maps/" + id)
+		if r.ok:
+			var ch: Array = r.d.map.diffs.filter(func(x):
+				var k: int = Game.songs[i].order.find(x.nom)
+				return k < 0 or Game.chart_print(i, k) != x.empreinte).map(func(x): return Game.t({"facile": "Facile", "normal": "Normal", "difficile": "Difficile"}.get(x.nom, x.nom)))
+			if not ch.is_empty():
+				lost_scores = Game.t("Attention : les notes de %s ont changé. Leurs scores en ligne seront archivés et ne compteront plus.") % ", ".join(ch)
 	ask_form(Game.t("Publier « %s »") % Game.fit(Game.bold, Game.songs[i].title, 60, 480), [{"l": Game.t("Un mot sur ton niveau, si tu veux"), "v": "", "max": 200}, {"l": Game.t("J’ai le droit de partager cette musique"), "v": false}], Game.t("Publier"),
-		[Game.t("Tout le monde pourra le télécharger et y jouer."), Game.t("Partage seulement une musique à toi, libre de droits, ou avec l’accord de son auteur."), Game.t("Tu peux le retirer quand tu veux."), Game.t("20 Mo au plus.")], func(v):
+		([lost_scores] if lost_scores != "" else []) + [Game.t("Tout le monde pourra le télécharger et y jouer."), Game.t("Partage seulement une musique à toi, libre de droits, ou avec l’accord de son auteur."), Game.t("Tu peux le retirer quand tu veux."), Game.t("20 Mo au plus.")], func(v):
 		return await Reseau.publish(Game.index_of(id), v[0], v[1]), func(_r):
 			main.play_sfx("fin")
 			tell(Game.t("C’est en ligne"))
@@ -876,7 +886,9 @@ func _draw_map(m: Dictionary) -> void:
 		var s := Game.fit(Game.light, m.artiste, 28, 380)
 		tx(Game.light, x, 282, s, 28, fade(CHALK, 0.85))
 		w = Game.light.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x + 30
-	btn(x + w, 282, Game.t("par %s") % m.auteur.pseudo, author_maps.bind(m.auteur.id), true, 28)
+	w += btn(x + w, 282, Game.t("par %s") % m.auteur.pseudo, author_maps.bind(m.auteur.id), true, 28)
+	if str(m.get("dapres", "")) != "" and m.dapres != m.auteur.pseudo:
+		tx(Game.light, x + w + 16, 282, Game.fit(Game.light, Game.t("d’après %s") % m.dapres, 25, 770 - w), 25, fade(CHALK, 0.85))
 	tx(Game.light, x, 330, "%s BPM, %d:%02d, %s, %s" % [Game.bpm_text(float(m.bpm)), int(m.duree) / 60, int(m.duree) % 60, Game.t("%d j’aime") % int(m.aimes), Game.nb(int(m.recus), "%d téléchargement", "%d téléchargements")], 26, fade(CHALK, 0.8))
 	if m.choix:
 		tx(Game.bold, 1830, 330, Game.t("Sélection"), 26, GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -884,7 +896,9 @@ func _draw_map(m: Dictionary) -> void:
 	for d in m.diffs.slice(0, 4):
 		tx(Game.light, x, y, Game.fit(Game.light, Game.t({"facile": "Facile", "normal": "Normal", "difficile": "Difficile"}.get(d.nom, d.nom)), 28, 480), 28, CHALK)
 		tx(Game.bold, 1830, y, "★ " + _n(float(d.etoiles)), 28, GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
-		tx(Game.light, 1700, y, Game.t("%d notes") % int(d.notes), 24, fade(CHALK, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
+		if float(d.get("lune", 0)) > 0.0:
+			tx(Game.bold, 1730, y, Game.t("Lune ") + _n(float(d.lune)), 24, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
+		tx(Game.light, 1590, y, Game.t("%d notes") % int(d.notes), 24, fade(CHALK, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
 		y += 40
 	if m.diffs.size() > 4:
 		tx(Game.light, x, y, Game.t("et %d autres difficultés") % (m.diffs.size() - 4), 24, fade(CHALK, 0.7))

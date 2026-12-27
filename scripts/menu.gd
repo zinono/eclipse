@@ -166,9 +166,9 @@ func _imported(ids: Array, errors: Array) -> void:
 	editing = false
 
 # ------------------------------------------------ éditeur de niveaux
-func _edit(id: String) -> void:
+func _edit(id: String, more := {}) -> void:
 	if id != "" and not main.busy and not Importer.busy:
-		if main.edit_level(id):
+		if main.edit_level(id, more):
 			main.menu_at = 0
 			leaving = true
 			main.play_sfx("select")
@@ -181,7 +181,7 @@ func edit() -> void:
 	else:
 		_open(6)
 
-func _copy(empty: bool) -> void:
+func _copy(empty: bool, moon := false) -> void:
 	if main.busy or Importer.busy:
 		return
 	var id := NIVEAU.copie(sel, empty)
@@ -193,7 +193,7 @@ func _copy(empty: bool) -> void:
 	query = ""
 	lot = 0
 	_reset()
-	_edit(id)
+	_edit(id, {"eclipse": true} if moon else {})
 
 ## Espace en ligne : maps de la communauté, classements, compte.
 func online(st: Dictionary) -> void:
@@ -213,6 +213,8 @@ func rows_of() -> Array:
 	if Game.songs[sel].kind == "perso" and Game.songs[sel].get("recu", "") == "":
 		o.append([Game.t("Modifier ce niveau"), edit, Game.t("Reprends là où tu t’es arrêté")])
 		o.append([Game.t("Le publier en ligne"), online.bind({"tab": "maps", "publier": Game.songs[sel].id}), Game.t("Pour que tout le monde y joue")])
+	if Game.songs[sel].kind == "carte" and Game.songs[sel].gates.is_empty():
+		o.append([Game.t("Version ÉCLIPSE"), _copy.bind(false, true), Game.t("Le jeu ajoute la Lune et les bifurcations")])
 	o.append([Game.t("Copier et modifier"), _copy.bind(false), Game.t("Garde les notes, l’original ne bouge pas")])
 	o.append([Game.t("Carte vide"), _copy.bind(true), Game.t("La même musique, sans aucune note")])
 	o.append([Game.t("Notes automatiques"), _pick, Game.t("Le jeu écoute et place les notes, tu retouches")])
@@ -984,6 +986,8 @@ func _draw_songs() -> void:
 		info = Game.fit(Game.light, s.artist, 28, 420)
 	if s.kind in ["carte", "perso"] and s.mapper != "":
 		info += Game.t(", carte de ") + Game.fit(Game.light, s.mapper, 28, 300)
+	if s.get("dapres", "") != "" and s.get("dapres", "") != s.mapper:
+		info += Game.t(", d’après ") + Game.fit(Game.light, s.dapres, 28, 260)
 	elif s.kind == "auto":
 		info += Game.t(", carte automatique")
 	both(Game.light, Vector2(960, 926), info, 28, sl * 0.6)
