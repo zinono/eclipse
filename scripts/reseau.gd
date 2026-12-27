@@ -265,12 +265,10 @@ func _wait(a: Array) -> void:
 		f.store_string(JSON.stringify(a.slice(-40)))
 
 ## Envoie un score ; sans réseau, il part à la prochaine connexion.
-func submit(r: Dictionary, day := -1) -> Dictionary:
+func submit(r: Dictionary) -> Dictionary:
 	if not connected():
 		return {"ok": false, "code": 0, "d": {}, "e": "connexion"}
 	var b := {"carte": carte(r.song, r.diff), "empreinte": Game.chart_print(r.song, r.diff), "comptes": r.counts, "combo": r.combo, "score": r.score, "mods": r.modlist, "vitesse": r.rate, "rejeu": r.trace, "qui": joueur.get("id", "")}
-	if day >= 0:
-		b.defi = day
 	var q := await ask("POST", "/v1/scores", b)
 	if not q.ok and q.code in [0, 429, 500, 502, 503]:
 		_wait(_waiting() + [b])

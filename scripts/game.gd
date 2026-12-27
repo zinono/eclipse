@@ -1,7 +1,7 @@
 extends Node
 ## Réglages, scores et ressources partagés.
 const SAVE := "user://eclipse.json"
-const SONG_IDS := ["heure_doree", "maree_de_minuit", "totalite", "neon_perdu", "abysses", "petales", "solstice"]
+const SONG_IDS := ["heure_doree", "maree_de_minuit", "totalite"]
 const DIFFS := ["facile", "normal", "difficile"]
 const DIFF_NAMES := ["Facile", "Normal", "Difficile"]
 const OLD_KEYS := [[KEY_D, KEY_F, KEY_J, KEY_K], [KEY_S, KEY_D, KEY_K, KEY_L], [KEY_LEFT, KEY_DOWN, KEY_UP, KEY_RIGHT]]
@@ -22,7 +22,7 @@ const SORTS := ["Titre", "Récents", "Difficulté", "BPM", "Record"]
 const ANGLAIS := preload("res://scripts/anglais.gd")
 const BAREME := 3            # version du calcul des scores
 
-var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "lang": 0, "auteur": "", "aide": 0, "hitset": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
+var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
 var song_offsets := {}
 var practice := 0
 var held := {}               # réglages mis de côté pendant un essai depuis l'éditeur
@@ -64,14 +64,13 @@ func _ready() -> void:
 				for k in prog:
 					if pr.has(k):
 						prog[k] = int(pr[k]) if prog[k] is int else pr[k] if typeof(pr[k]) == typeof(prog[k]) else prog[k]
-				prog.defis = prog.defis.map(func(x): return int(x))
 			var la = d.get("last")
 			if la is Array and la.size() == 2 and index_of(str(la[0])) >= 0:
 				last_song = index_of(str(la[0]))
 				last_diff = clampi(int(la[1]), 0, songs[last_song].order.size() - 1)
 	opt.auto = false
 
-const NATIVE_COLORS := {"heure_doree": ["ff7a3d", "5fe6d2"], "maree_de_minuit": ["ff5c9a", "4db8ff"], "totalite": ["ff4a3d", "b79bff"], "neon_perdu": ["ff6ad5", "35d6ff"], "abysses": ["ff9a3d", "2fd3b0"], "petales": ["ff9ec4", "a6f06b"], "solstice": ["ffc83d", "7a8bff"]}
+const NATIVE_COLORS := {"heure_doree": ["ff7a3d", "5fe6d2"], "maree_de_minuit": ["ff5c9a", "4db8ff"], "totalite": ["ff4a3d", "b79bff"]}
 
 func load_library() -> void:
 	songs.clear()
@@ -92,6 +91,8 @@ func load_library() -> void:
 		var p := "user://morceaux/%s/song.json" % d
 		if FileAccess.file_exists(p):
 			var s = JSON.parse_string(FileAccess.get_file_as_string(p))
+			if s is Dictionary and str(s.get("base", "")) != "" and not str(s.base) in SONG_IDS:
+				continue     # copie d'un morceau retiré du jeu : sa musique n'existe plus, le fichier reste sur le disque
 			if s is Dictionary and s.has("order") and (s.has("charts") or s.has("stats")):
 				if not s.has("stats"):
 					_stats(s)

@@ -1,11 +1,11 @@
 extends "res://scripts/eclipse.gd"
-## Espace en ligne : maps de la communauté, classement, défi du jour, scores d'une carte, compte.
+## Espace en ligne : maps de la communauté, classement, scores d'une carte, compte.
 ## Partout pareil : une liste au jour, le détail à la nuit.
 const NIVEAU := preload("res://scripts/niveau.gd")
 const PRO := preload("res://scripts/progres.gd")
 const BLASON := preload("res://scripts/blason.gd")
 const PLAY := preload("res://scripts/play.gd")
-const TABS := [["maps", "Maps"], ["classement", "Classement"], ["defi", "Défi du jour"], ["profil", "Profil"]]
+const TABS := [["maps", "Maps"], ["classement", "Classement"], ["profil", "Profil"]]
 const TRIS := [["recents", "les plus récentes"], ["aimes", "les plus aimées"], ["jouees", "les plus téléchargées"], ["faciles", "les plus faciles"], ["durs", "les plus dures"]]
 const FILTRES := ["Toutes", "Sélection", "Mes préférées", "Les miennes"]
 const ROW_H := 82.0
@@ -28,7 +28,6 @@ var amis := false
 var detail := {}             # fiche de la map ou du joueur choisi
 var detail_at := 0.0
 var want := ""
-var defi := {}
 var place := 0
 var mine := {}
 var working := ""            # travail en cours, affiché en bas
@@ -70,7 +69,7 @@ func _process(dt: float) -> void:
 	real += dt
 	panel_t += dt
 	wave = minf(1.0, wave + dt)
-	kk = lerpf(kk, {"maps": -0.5, "classement": 0.3, "defi": 0.9, "profil": -0.2, "scores": 0.6, "moderation": -0.9}[tab], 1.0 - exp(-dt * 6.0))
+	kk = lerpf(kk, {"maps": -0.5, "classement": 0.3, "profil": -0.2, "scores": 0.6, "moderation": -0.9}[tab], 1.0 - exp(-dt * 6.0))
 	scroll = lerpf(scroll, clampf(at - SHOWN / 2.0 + 0.5, 0.0, maxf(0.0, items.size() - SHOWN)), 1.0 - exp(-dt * 14.0))
 	if detail_at > 0.0 and real >= detail_at:
 		detail_at = 0.0
@@ -136,7 +135,6 @@ func _load() -> void:
 			if st.get("auteur", "") != "":
 				path += "&auteur=" + str(st.auteur).uri_encode()
 		"classement": path = "/v1/classement" + ("?amis=1" if amis else "")
-		"defi": path = "/v1/defi"
 		"scores": path = "/v1/scores?carte=%s%s" % [Reseau.carte(st.song, st.diff).uri_encode(), "&amis=1" if amis else ""]
 		"moderation": path = "/v1/moderation"
 		_: return
@@ -153,8 +151,6 @@ func _load() -> void:
 		more = r.d.get("suite", false)
 		place = int(r.d.place) if r.d.get("place") != null else 0
 		mine = r.d.mien if r.d.get("mien") is Dictionary else {}
-		if tab == "defi":
-			defi = r.d.defi
 		pick(at))
 
 func pick(i: int) -> void:
@@ -318,7 +314,7 @@ func _publish(id: String) -> void:
 			filtre = 3
 			load_tab())
 
-# ---------------------------------------------------------------- scores, défi, joueurs
+# ---------------------------------------------------------------- scores, joueurs
 func watch() -> void:
 	var x: Dictionary = items[at] if not items.is_empty() else {}
 	if tab == "scores" and int(x.get("rejeu", 0)) == 1:
@@ -348,12 +344,6 @@ func find(carte: String) -> Array:
 	var i := Game.index_of(k.left(cut))
 	var d: int = Game.songs[i].order.find(k.substr(cut + 1)) if i >= 0 else -1
 	return [i, d] if d >= 0 else []
-
-func play_daily() -> void:
-	var f := find("o:" + str(defi.get("carte", "")))
-	if not f.is_empty():
-		main.play_sfx("select")
-		main.start_song(f[0], f[1], {}, int(defi.jour), defi.mods)
 
 func friend(j: Dictionary) -> void:
 	if _need():
@@ -647,8 +637,6 @@ func _input(e: InputEvent) -> void:
 		KEY_ENTER, KEY_KP_ENTER:
 			if tab == "maps":
 				open_map()
-			elif tab == "defi":
-				play_daily()
 			elif tab == "scores":
 				watch()
 			elif prof:
@@ -701,9 +689,7 @@ func _draw() -> void:
 				_:
 					_list()
 					_side(true)
-					if tab == "defi":
-						_draw_daily()
-					elif tab == "moderation":
+					if tab == "moderation":
 						_draw_judge()
 					elif not items.is_empty():
 						if tab == "maps":
@@ -780,10 +766,9 @@ func _list() -> void:
 			btn(870, 214, "G " + (Game.t("Mes amis") if amis else Game.t("Le monde")), _friends, false, 28, true)
 			if not mine.is_empty():
 				tx(mid, 90, 250, Game.t("Ta place : %d, avec %s") % [int(mine.place), Game.thousands(int(mine.score))], 26, INK)
-		"defi": tx(Game.bold, 90, 222, Game.t("Classement du jour"), 34, INK)
 		"moderation": tx(Game.bold, 90, 222, Game.t("Signalements"), 34, INK)
 	if items.is_empty():
-		head = Game.t("Chargement") if loading else err if err != "" else {"maps": Game.t("Aucune map ici pour l’instant"), "classement": Game.t("Personne pour l’instant"), "scores": Game.t("Aucun score : sois le premier"), "defi": Game.t("Personne n’a encore joué : à toi"), "moderation": Game.t("Rien à signaler")}[tab]
+		head = Game.t("Chargement") if loading else err if err != "" else {"maps": Game.t("Aucune map ici pour l’instant"), "classement": Game.t("Personne pour l’instant"), "scores": Game.t("Aucun score : sois le premier"), "moderation": Game.t("Rien à signaler")}[tab]
 		tx(mid, 90, TOP + 10, head, 36, INK)
 		if err != "" and not loading:
 			btn(90, TOP + 70, Game.t("Réessayer"), load_tab, false)
@@ -937,32 +922,6 @@ func _card(j: Dictionary, x: float, night: bool) -> float:
 		y = para(f, x, y + 44, j.bio, 26, c, 780, 3) - 20
 	return y + 58
 
-func _draw_daily() -> void:
-	if defi.is_empty():
-		return
-	var f := find("o:" + str(defi.carte))
-	if f.is_empty():
-		return
-	var s: Dictionary = Game.songs[f[0]]
-	tx(Game.light, 1040, 236, Game.t("Le même pour tout le monde, chaque jour"), 28, fade(CHALK, 0.85))
-	tx(Game.bold, 1040, 318, s.title, 76, CHALK)
-	tx(Game.light, 1040, 366, Game.diff_name(f[0], f[1]), 34, CHALK)
-	tx(Game.light, 1040, 420, Game.t("Modificateurs imposés"), 26, fade(CHALK, 0.75))
-	var y := 466.0
-	for m in defi.mods:
-		for g in Game.MODS:
-			if g[0] == m:
-				tx(Game.bold, 1040, y, Game.t(g[1]), 36, GOLD)
-				y += 46
-	if defi.mods.is_empty():
-		tx(Game.bold, 1040, y, Game.t("aucun"), 36, GOLD)
-		y += 46
-	var left := maxi(0, int(defi.fin) - int(Time.get_unix_time_from_system()))
-	tx(Game.light, 1040, y + 20, Game.t("Encore %d h %02d") % [left / 3600, left / 60 % 60], 28, fade(CHALK, 0.85))
-	btn(1040, y + 100, Game.t("Entrée jouer le défi"), play_daily, true, 48)
-	if not Reseau.connected():
-		tx(Game.light, 1040, y + 160, Game.t("Connecte-toi pour que ton score compte"), 26, fade(CHALK, 0.85))
-
 func _draw_judge() -> void:
 	if items.is_empty():
 		return
@@ -978,7 +937,7 @@ func _draw_door() -> void:
 	_side(false)
 	tx(Game.bold, 90, 300, Game.t("Rejoins la commu"), 76, INK)
 	var y := 370.0
-	for s in ["Tes scores au classement mondial", "Tes niveaux partagés avec tout le monde", "Un défi commun chaque jour", "Les parties des meilleurs à regarder"]:
+	for s in ["Tes scores au classement mondial", "Tes niveaux partagés avec tout le monde", "Les parties des meilleurs à regarder"]:
 		draw_circle(Vector2(100, y - 10), 7, INK)
 		tx(mid, 124, y, Game.t(s), 32, INK)
 		y += 54

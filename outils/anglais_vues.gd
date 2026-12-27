@@ -25,7 +25,7 @@ func _ready() -> void:
 	await snap("en_profil", 0.6)
 	s.sub = "succes"
 	await snap("en_succes", 0.4)
-	for t in ["maps", "defi"]:
+	for t in ["maps"]:
 		s.set_tab(t)
 		await snap("en_" + t)
 	s.link = {"id": "x", "secret": "y", "code": "K7PQ", "busy": true, "nom": "Discord"}
@@ -33,7 +33,7 @@ func _ready() -> void:
 	s.link = {}
 	Reseau.adresse = ""
 	await snap("en_ferme", 0.3)
-	main.last_menu = 5
+	main.last_menu = 1
 	main.show_menu()
 	await snap("en_menu", 3.0)
 	print("vues ok")

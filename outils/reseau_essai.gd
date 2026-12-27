@@ -139,7 +139,7 @@ func _ready() -> void:
 	r = await Reseau.ask("GET", "/v1/scores?carte=" + Reseau.carte(1, 0).uri_encode())
 	ok(r.ok and r.d.mien != null, "score en attente bien arrivé")
 	# écrans
-	for w in [["maps", {"tab": "maps"}], ["classement", {"tab": "classement"}], ["defi", {"tab": "defi"}], ["profil", {"tab": "profil"}], ["scores", {"tab": "scores", "song": 0, "diff": 1}]]:
+	for w in [["maps", {"tab": "maps"}], ["classement", {"tab": "classement"}], ["profil", {"tab": "profil"}], ["scores", {"tab": "scores", "song": 0, "diff": 1}]]:
 		main.show_online(w[1])
 		await screen()
 		await shot(w[0], 1.8)
@@ -188,24 +188,14 @@ func _ready() -> void:
 	s._publish(id)
 	await shot("publier")
 	s.form = {}
-	# défi
-	s.set_tab("defi")
-	await get_tree().create_timer(0.6).timeout
-	s.play_daily()
-	while main.screen == s:
-		await get_tree().process_frame
-	await screen()
-	ok(main.defi == int(s.defi.jour) if is_instance_valid(s) else main.defi > 20000, "défi lancé")
-	var f: Dictionary = played(main.screen.song_i, main.screen.diff, 80).result()
+	var f: Dictionary = played(0, 1, 80).result()
 	main.show_results(f)
 	await screen()
 	await shot("resultat", 3.0)
-	ok(main.screen.net.is_valid_int(), "score du défi envoyé : " + main.screen.net)
-	r = await Reseau.ask("GET", "/v1/defi")
-	ok(r.ok and r.d.scores.any(func(x): return x.pseudo == "Lune" + tag), "présent au classement du jour")
+	ok(main.screen.net.is_valid_int(), "score envoyé : " + main.screen.net)
 	main.show_menu()
 	await screen()
-	ok(Game.held.is_empty() and Game.opt.mods == [], "réglages rendus après le défi")
+	ok(Game.held.is_empty() and Game.opt.mods == [], "réglages rendus")
 	await shot("menu", 1.5)
 	# Discord : le jeu attend tant que le navigateur n'a pas fini
 	r = await Reseau.link_start("discord")

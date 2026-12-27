@@ -13,7 +13,6 @@ var typing := false
 var waiting := -1         # touche en cours d'attribution
 var taps := PackedFloat32Array()
 const CALIB_BEAT := 0.6
-const HITSETS := ["Claquement", "Tambour", "Cristal"]
 const KEYROWS := ["Voie 1", "Voie 2", "Voie 3", "Voie 4", "Bifurcation", "Couronne"]
 var row := 0
 var anim: Array = []
@@ -32,7 +31,7 @@ var status := ""
 var status_t := 0.0
 var kill_t := -9.0
 var real := 0.0
-const ROWS := ["Vitesse des notes", "Piste", "Décalage général", "Calibrer le décalage", "Volume musique", "Volume des frappes", "Son des frappes", "Touches", "Effets visuels", "Mouvements et éclairs", "Langue / Language"]
+const ROWS := ["Vitesse des notes", "Piste", "Décalage général", "Calibrer le décalage", "Volume musique", "Volume des effets", "Touches", "Effets visuels", "Mouvements et éclairs", "Langue / Language"]
 const LINKS := [["Choisir des fichiers sur mon PC", ""], ["Cartes osu!mania 4K", "https://osu.ppy.sh/beatmapsets?m=3&q=keys%3D4"], ["Cartes Quaver", "https://quavergame.com/mapsets"], ["Packs Etterna / StepMania", "https://etternaonline.com/packs"], ["Musiques Newgrounds", "https://www.newgrounds.com/audio"]]
 
 func _ready() -> void:
@@ -314,22 +313,18 @@ func change(r: int, d: int) -> void:
 		3: _open(5)
 		4: o.music = clampi(o.music + d, 0, 10)
 		5: o.hits = clampi(o.hits + d, 0, 10)
-		6: o.hitset = posmod(o.hitset + d, 3)
-		7: _open(4)
-		8: o.fx = 1 - o.fx
-		9: o.motion = 1 - o.motion
-		10: o.lang = 1 - o.lang
+		6: _open(4)
+		7: o.fx = 1 - o.fx
+		8: o.motion = 1 - o.motion
+		9: o.lang = 1 - o.lang
 	main.apply_volumes()
 	main.apply_fx()
-	if r == 5 or r == 6:
-		main.play_hit(0)
-	else:
-		main.play_sfx("move")
+	main.play_sfx("move")
 	Game.save()
 
 func value(r: int) -> String:
 	var o: Dictionary = Game.opt
-	return [str(o.speed), Game.t("Lecture") if o.track == 1 else Game.t("Spectacle"), "%+d ms" % o.offset, Game.t("Lancer"), str(o.music), str(o.hits), Game.t(HITSETS[o.hitset]),
+	return [str(o.speed), Game.t("Lecture") if o.track == 1 else Game.t("Spectacle"), "%+d ms" % o.offset, Game.t("Lancer"), str(o.music), str(o.hits),
 		"%s %s %s %s" % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], Game.t("Complets") if o.fx == 1 else Game.t("Légers"), Game.t("Forts") if o.motion == 1 else Game.t("Doux"), "English" if o.lang == 1 else "Français"][r]
 
 func _open(p: int) -> void:
@@ -504,7 +499,7 @@ func _input(e: InputEvent) -> void:
 				_open(6 if panel == 0 else 0)
 		KEY_L:
 			if panel == 0 and not e.echo:
-				change(10, 1)
+				change(ROWS.size() - 1, 1)
 		KEY_P:
 			if panel == 3 and not e.echo:
 				toggle_pitch()
@@ -559,7 +554,7 @@ func _input(e: InputEvent) -> void:
 			if e.echo:
 				return
 			if panel == 1:
-				if row == 3 or row == 7:
+				if row == 3 or row == 6:
 					change(row, 1)
 				else:
 					_open(0)
@@ -810,7 +805,7 @@ func _draw_settings() -> void:
 	tx(Game.bold, 90, 150, Game.t("Réglages"), 84, INK)
 	var vals := []
 	for i in ROWS.size():
-		vals.append(("‹  %s  ›" if i == row and i != 3 and i != 7 else "%s") % value(i))
+		vals.append(("‹  %s  ›" if i == row and i != 3 and i != 6 else "%s") % value(i))
 		hot.append({"r": Rect2(300, row_y(i) - 45, 600, 64), "f": func(): row = i; change(i, -1), "row": i})
 		hot.append({"r": Rect2(1020, row_y(i) - 45, 600, 64), "f": func(): row = i; change(i, 1), "row": i})
 	_table(ROWS, vals, 40)

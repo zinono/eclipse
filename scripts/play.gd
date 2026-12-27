@@ -137,9 +137,8 @@ func setup(i: int, d: int) -> void:
 	nofail = (Game.mod("NF") or practice > 0 or easy) and not sudden
 	if Game.opt.track == 1:
 		flat = true
-		persp = 0.7
-		hy = -320.0
-		note_h = 0.015
+		if not simulated:
+			main.cx_to = 0.81     # l'astre se range à côté de la piste au lieu de se cacher derrière
 	_plan_scenes()
 	auto = Game.opt.auto
 	approach = (2.5 - Game.opt.speed * 0.16) * rate
@@ -207,13 +206,14 @@ func skip_intro() -> void:
 func offset() -> float:
 	return Game.offset_of(song.id) / 1000.0
 
-const MONDES := ["Océan", "Tunnel", "Nébuleuse", "Cristal", "Ville", "Dunes", "Abysses", "Jardin"]
-const VOYAGES := {"heure_doree": [[5, 7, 0], [4, 1]], "maree_de_minuit": [[0, 6, 0], [6, 3, 1]], "totalite": [[2, 0], [1, 3, 4]], "neon_perdu": [[0, 5], [4, 1, 4]], "abysses": [[6, 0], [6, 1, 3]], "petales": [[7, 0], [7, 3, 2]], "solstice": [[5, 0, 7], [2, 3, 1]]}
+## Numéros gardés dans les niveaux enregistrés : 1, 3 et 4 étaient des mondes retirés, le jeu choisit alors à leur place.
+const MONDES := {0: "Océan", 2: "Nébuleuse", 5: "Dunes", 6: "Abysses", 7: "Jardin"}
+const VOYAGES := {"heure_doree": [[5, 0], [7, 2]], "maree_de_minuit": [[0, 7], [6, 2]], "totalite": [[5, 7], [2, 6]]}
 ## Chaque section reçoit un monde : calmes et forts ne puisent pas dans la même réserve, tirée du morceau.
 func _plan_scenes() -> void:
 	var h: int = absi(str(song.id).hash())
-	var soft: Array = [[0, 2], [5, 7], [7, 6], [6, 2], [5, 0], [7, 2]][h % 6]
-	var hard: Array = [[1, 4], [3, 4], [4, 1, 3], [1, 3], [4, 3], [3, 1]][h / 7 % 6]
+	var soft: Array = [[0, 5], [5, 7], [7, 0], [0, 7], [5, 0], [7, 5]][h % 6]
+	var hard: Array = [[2, 6], [6, 2], [2, 7], [6, 7], [2, 0], [6, 5]][h / 7 % 6]
 	if VOYAGES.has(song.id):
 		soft = VOYAGES[song.id][0]
 		hard = VOYAGES[song.id][1]
@@ -223,7 +223,7 @@ func _plan_scenes() -> void:
 	var last := -1
 	for q in song.sections:
 		var k := int(q.get("monde", -1))
-		if k < 0 or k >= MONDES.size():
+		if not MONDES.has(k):
 			if q.intensity >= 0.85:
 				k = hard[hi % hard.size()]
 				hi += 1
@@ -241,7 +241,7 @@ func _plan_scenes() -> void:
 
 ## Une longue section voyage aussi : nouveau monde toutes les douze mesures, sauf si le niveau en impose un.
 func _wander(b: int) -> void:
-	if section < 0 or section >= song.sections.size() or song.sections[section].has("monde"):
+	if section < 0 or section >= song.sections.size() or MONDES.has(int(song.sections[section].get("monde", -1))):
 		return
 	var q: Dictionary = song.sections[section]
 	var n := roundi((beats[b] - q.t) / spb) if b < beats.size() else 0
@@ -270,10 +270,10 @@ func _enter(i: int) -> void:
 			main.big_drop()
 			decor.explode()
 			roll = 0.11 * (1 if i % 2 == 0 else -1)
-			for k in 5:
+			for k in 0 if main.light() else 5:
 				_firework(Vector2(randf_range(250, 1670), randf_range(120, 420)), 46)
 		else:
-			main.wave(Vector2(0.5, 0.352), 1.0)
+			main.wave(Vector2(main.cx, 0.352), 1.0)
 			main.zoom = 0.5 * main.force()
 
 func _firework(at: Vector2, n: int) -> void:
@@ -574,8 +574,6 @@ func press(l: int) -> void:
 	errs.append([d / rate, real, j])
 	if errs.size() > 24:
 		errs.pop_front()
-	if not simulated:
-		main.play_hit(j)
 	_judge(j, found, d)
 
 func release(l: int) -> void:
@@ -593,8 +591,6 @@ func _end_hold(l: int, j: int) -> void:
 	n.state = 2 if j < 3 else 4
 	if j < 3:
 		holds_ok += 1
-		if not simulated:
-			main.play_sfx("lacher")
 	else:
 		holds_broken += 1
 	_judge(j, n, 0.0, true)
@@ -695,7 +691,7 @@ func press_gate() -> void:
 			if not simulated:
 				main.phase_to = float(side)
 				main.wave(Vector2(0.5, 0.84), 1.4)
-				main.wave(Vector2(0.5, 0.352), 1.0)
+				main.wave(Vector2(main.cx, 0.352), 1.0)
 				main.zoom = 0.6 * main.force()
 				main.aberr = 1.0 * main.force()
 				roll = 0.09 * (1 if side == 1 else -1)
@@ -808,7 +804,7 @@ func leave() -> void:
 
 func again() -> void:
 	if rejeu.is_empty():
-		main.again(song_i, diff)
+		main.start_song(song_i, diff)
 	else:
 		main.start_replay(song_i, diff, rejeu)
 
@@ -873,8 +869,10 @@ func _burst(l: int, p: float) -> void:
 	if simulated:
 		return
 	bursts.append({"l": l, "a": 0.0, "p": p, "c": note_color(l, cside())})
+	if main.light():
+		return
 	var o := proj(l - 1.5, 0.0)
-	for i in int(11 * p):
+	for i in int((6 if flat else 11) * p):
 		var a := randf_range(-PI * 0.92, -PI * 0.08)
 		sparks.append({"p": o + Vector2(randf_range(-50, 50), 0), "v": Vector2.from_angle(a) * randf_range(180, 720) * p, "a": 0.0, "d": randf_range(0.25, 0.6), "c": note_color(l, cside())})
 	if sparks.size() > 700:
@@ -908,6 +906,8 @@ func _animate(dt: float) -> void:
 # ---------------------------------------------------------------- géométrie
 var ripple := 0.0
 func proj(x: float, z: float) -> Vector2:
+	if flat:
+		return Vector2(960.0 + x * LW, HIT - maxf(z, -0.3) * TALL)
 	var s := 1.0 / (1.0 + persp * maxf(z, -0.3))
 	# chaque ligne est un arc : les anneaux semblent partir du soleil
 	return Vector2(960.0 + x * LW * s + bend * z * absf(z), hy + (HIT - hy) * s + 30.0 * s * (1.0 - x * x * 0.25) + ripple * sin(z * 8.0 - real * 5.0) * z * s)
@@ -953,27 +953,24 @@ func _draw() -> void:
 	if song.is_empty():
 		return
 	var ac := accent()
-	_pillars(ac)
+	if flat:
+		_draw_flat(ac)
+		if lamp:
+			_draw_lamp()
+		return
 	var base := Color(0.012, 0.01, 0.022).lerp(ac, 0.05)
-	grid(self, -2.0, 2.0, -0.13, 0.35, _a(base, 0.9), _a(base, 0.95 if flat else 0.82), 8, 8)
-	grid(self, -2.0, 2.0, 0.35, 1.25, _a(base, 0.95 if flat else 0.82), _a(base, 0.85 if flat else 0.0), 8, 12)
+	grid(self, -2.0, 2.0, -0.13, 0.35, _a(base, 0.9), _a(base, 0.82), 8, 8)
+	grid(self, -2.0, 2.0, 0.35, 1.25, _a(base, 0.82), _a(base, 0.0), 8, 12)
 	for l in 4:
 		var x := l - 2.0
 		if pressed[l] or holding[l] != null:
-			grid(self, x, x + 1, 0.0, 0.55, _a(note_color(l, cside()), 0.38), _a(note_color(l, cside()), 0.0), 3, 6)
+			grid(self, x, x + 1, 0.0, 0.22, _a(note_color(l, cside()), 0.26), _a(note_color(l, cside()), 0.0), 3, 6)
 	# anneaux de temps
 	for b in range(maxi(bi, 0), beats.size()):
 		var z: float = (beats[b] - t) / approach
 		if z > 1.15:
 			break
 		if z > -0.12:
-			if b + 1 < beats.size() and main.intensity > 0.4:
-				# damier lumineux au rythme
-				var z2: float = minf((beats[b + 1] - t) / approach, 1.1)
-				var k: float = (0.05 + 0.17 * main.beat) * main.intensity * (1.0 - smoothstep(0.4, 1.0, z))
-				for l in 2:
-					var x0 := l * 2.0 - 2.0 + (b % 2)
-					grid(self, x0, x0 + 1.0, maxf(z, 0.0), z2, _a(ac, k), _a(ac, k * 0.6), 2, 2)
 			var f := 1.0 - smoothstep(0.55, 1.15, z)
 			grid(self, -2, 2, z, z + (0.008 if b % 4 == 0 else 0.004), _a(ac, (0.5 if b % 4 == 0 else 0.2) * f), _a(ac, 0.0), 8)
 	for i in 3:
@@ -992,40 +989,21 @@ func _draw() -> void:
 	_draw_gates()
 	_draw_notes()
 	if lamp:
-		# mod Lampe : seule la zone proche des récepteurs est éclairée
-		var dk := Color(0.0, 0.0, 0.01, 0.97)
-		var y0 := proj(0.0, LAMPE[1] * rate / approach).y
-		var y1 := proj(0.0, LAMPE[0] * rate / approach).y
-		draw_rect(Rect2(-300, -400, 2520, y0 + 400), dk)
-		draw_polygon(PackedVector2Array([Vector2(-300, y0), Vector2(2220, y0), Vector2(2220, y1), Vector2(-300, y1)]), PackedColorArray([dk, dk, Color(0, 0, 0, 0), Color(0, 0, 0, 0)]))
+		_draw_lamp()
 
-## Colonnes d'égaliseur le long de la piste.
-func _pillars(ac: Color) -> void:
-	if main.intensity < 0.2:
-		return
-	var n := 13
-	var sc := fposmod(t / approach * n, 1.0)
-	var idn := floori(t / approach * n)
-	var c2: Color = (main.cb as Color).lerp(main.ca, main.phase)
-	for i in range(n, -1, -1):
-		var z := (i + 1 - sc) / n * 1.1
-		var s := 1.0 / (1.0 + persp * z)
-		var v: float = main.spec[posmod((i + idn) * 7, 26)]
-		var h: float = (14.0 + 330.0 * v * v * main.intensity) * s
-		var fade := (1.0 - smoothstep(0.6, 1.1, z)) * minf(1.0, z * 6.0)
-		var c := ac.lerp(c2, float(posmod(i + idn, 4)) / 3.0)
-		for sd in [-1.0, 1.0]:
-			var a := proj(sd * 2.5, z)
-			var b := proj(sd * 2.95, z)
-			var up := Vector2(0, -h)
-			RenderingServer.canvas_item_add_triangle_array(get_canvas_item(), PackedInt32Array([0, 1, 2, 1, 3, 2]), PackedVector2Array([a, b, a + up, b + up]), PackedColorArray([_a(c, 0.8 * fade), _a(c, 0.8 * fade), _a(c, 0.10 * fade), _a(c, 0.10 * fade)]))
-			draw_line(a + up, b + up, _a(c.lerp(Color.WHITE, 0.5) * 1.3, fade), 3.0 * s + 1.0)
+func _draw_lamp() -> void:
+	# mod Lampe : seule la zone proche des récepteurs est éclairée
+	var dk := Color(0.0, 0.0, 0.01, 0.97)
+	var y0 := proj(0.0, LAMPE[1] * rate / approach).y
+	var y1 := proj(0.0, LAMPE[0] * rate / approach).y
+	draw_rect(Rect2(-300, -400, 2520, y0 + 400), dk)
+	draw_polygon(PackedVector2Array([Vector2(-300, y0), Vector2(2220, y0), Vector2(2220, y1), Vector2(-300, y1)]), PackedColorArray([dk, dk, Color(0, 0, 0, 0), Color(0, 0, 0, 0)]))
 
 func cside() -> int:
 	return vside if guided else side
 
 func _rail(x: float, v: float, c: Color) -> void:
-	var s1 := 0.60 if flat else 0.34
+	var s1 := 0.34
 	grid(self, x - 0.05, x + 0.05, 0.0, z_of(s1), _a(Color.WHITE, 0.10), _a(Color.WHITE, 0.03), 1, 10)
 	if v > 0.004:
 		grid(self, x - 0.05, x + 0.05, 0.0, z_of(lerpf(1.0, s1, clampf(v, 0, 1))), _a(c, 1.0), _a(c, 0.75), 1, 12)
@@ -1079,6 +1057,9 @@ func seen(z: float) -> float:
 	return v
 
 func _note(n: Dictionary, ghost: bool) -> void:
+	if flat:
+		_note_flat(n, ghost)
+		return
 	var z: float = (n.t - t) / approach
 	var ze: float = (n.t + n.dur - t) / approach
 	if z > 1.12 or ze < -0.16 or n.state == 2:
@@ -1098,8 +1079,11 @@ func _note(n: Dictionary, ghost: bool) -> void:
 			var k := 0.75 if n.state == 1 else 0.42
 			var af := (1.0 - smoothstep(0.75, 1.12, e)) * dim * seen(e)
 			var aa := (1.0 - smoothstep(0.75, 1.12, a)) * dim * seen(a)
+			# une tenue a un corps plein, deux bords nets et un bout fermé : rien d'autre à l'écran n'y ressemble
 			grid(self, x - 0.27, x + 0.27, a, e, _a(c, k * aa), _a(c, k * af), 2, 10)
-			grid(self, x - 0.27, x + 0.27, e - 0.012, e, _a(c, af), _a(c, af), 2)
+			for sd in [-0.27, 0.235]:
+				grid(self, x + sd, x + sd + 0.035, a, e, _a(c.lerp(Color.WHITE, 0.35), 0.95 * aa), _a(c.lerp(Color.WHITE, 0.35), 0.95 * af), 1, 10)
+			grid(self, x - 0.27, x + 0.27, e - 0.016, e, _a(c.lerp(Color.WHITE, 0.35), af), _a(c.lerp(Color.WHITE, 0.35), af), 2)
 	if n.state == 1 or z < -0.15:
 		return
 	var h := note_h
@@ -1109,7 +1093,30 @@ func _note(n: Dictionary, ghost: bool) -> void:
 		var hi := c.lerp(Color.WHITE, 0.6) * 1.25
 		grid(self, x - 0.44, x + 0.44, z + h - 0.008, z + h, _a(hi, al), _a(hi, al))
 
+## Traînée d'une note simple : une flamme qui s'effile en pointe, jamais un ruban.
+func _flame(x: float, z0: float, z1: float, w: float, c: Color) -> void:
+	var pts := PackedVector2Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
+	for j in 9:
+		var v := j / 8.0
+		var half := w * pow(1.0 - v, 1.5)
+		var a := c.a * pow(1.0 - v, 1.3)
+		var z := lerpf(z0, z1, v)
+		var sway := 0.05 * v * sin(real * 7.0 + x * 3.0 - v * 4.0)
+		for q in [[-1.0, 0.0], [0.0, 1.0], [1.0, 0.0]]:
+			pts.append(proj(x + sway + half * q[0], z))
+			cols.append(_a(c, a * q[1]))
+		if j > 0:
+			var k := j * 3
+			for i in 2:
+				idx.append_array([k + i - 3, k + i - 2, k + i, k + i - 2, k + i + 1, k + i])
+	RenderingServer.canvas_item_add_triangle_array(fx.get_canvas_item(), idx, pts, cols)
+
 func _draw_fx() -> void:
+	if flat:
+		_draw_fx_flat()
+		return
 	# lueur et traînée des notes
 	for s in segs.size():
 		for n in _live(s):
@@ -1122,22 +1129,19 @@ func _draw_fx() -> void:
 			var x: float = n.lane - 1.5
 			var f := 1.0 - smoothstep(0.6, 0.95, z)
 			grid(fx, x - 0.62, x + 0.62, z - 0.065, z + 0.065, _a(c, (0.05 + 0.08 * main.beat) * f), _a(c, 0.03 * f), 2)
-			if main.heat > 0.05:
-				grid(fx, x - 0.40, x + 0.40, z + 0.02, z + 0.06 + 0.17 * main.heat, _a(c, 0.45 * main.heat * f), _a(c, 0.0), 2, 2)
+			if main.heat > 0.05 and n.dur <= 0.0 and not main.light():
+				_flame(x, z + 0.02, z + 0.05 + 0.10 * main.heat, 0.30, _a(c, 0.55 * main.heat * f))
 	for b in bursts:
 		var k: float = 1.0 - b.a
 		var x: float = b.l - 1.5
 		var w: float = 0.45 + b.a * 0.35 * b.p
 		grid(fx, x - w, x + w, -0.03 - b.a * 0.05, 0.03 + b.a * 0.05, _a(b.c * 1.5, k * k * 0.8 * b.p), _a(b.c * 1.5, k * k * 0.8 * b.p), 6)
 		var o := proj(x, 0.0)
-		var hw: float = 58.0 * k * b.p
-		var hh: float = 420.0 * b.p * (0.5 + 0.5 * k)
-		RenderingServer.canvas_item_add_triangle_array(fx.get_canvas_item(), PackedInt32Array([0, 1, 2, 1, 3, 2]), PackedVector2Array([o + Vector2(-hw, 0), o + Vector2(hw, 0), o + Vector2(-hw * 0.5, -hh), o + Vector2(hw * 0.5, -hh)]), PackedColorArray([_a(b.c, k * 0.55), _a(b.c, k * 0.55), _a(b.c, 0.0), _a(b.c, 0.0)]))
 		var el := PackedVector2Array()
 		for q in 25:
 			el.append(o + Vector2(cos(TAU * q / 24.0) * (50.0 + 170.0 * b.a * b.p), sin(TAU * q / 24.0) * (16.0 + 62.0 * b.a * b.p)))
 		fx.draw_polyline(el, _a(b.c * 1.5, k * k), 1.0 + 5.0 * k)
-		grid(fx, x - 0.42 * k, x + 0.42 * k, 0.0, 0.42 * b.p, _a(b.c, k * 0.5), _a(b.c, 0.0), 3, 6)
+		_flame(x, 0.0, 0.20 * b.p, 0.42 * k, _a(b.c, k * 0.6))
 	for l in 4:
 		if holding[l] != null:
 			var c := note_color(l, cside())
@@ -1148,6 +1152,130 @@ func _draw_fx() -> void:
 	for s in sparks:
 		var k: float = 1.0 - s.a
 		fx.draw_line(s.p, s.p - s.v * 0.022, _a(s.c * 1.6, k), 1.0 + 3.0 * k)
+
+# ---------------------------------------------------------------- piste de lecture
+# Vue de face, tout droit : rien ne rétrécit, rien ne penche, et une note se reconnaît à sa seule forme.
+const TALL := 900.0          # pixels parcourus pendant le temps d'approche
+const EDGE := 704.0          # bord gauche de la piste
+const HALF := 17.0           # demi-hauteur d'une note
+var sb := StyleBoxFlat.new()
+
+## Gélule aux bords lissés, avec bordure et halo au choix.
+func _pill(ci: CanvasItem, r: Rect2, c: Color, edge := 0, ec := Color.TRANSPARENT, glow := 0) -> void:
+	sb.set_corner_radius_all(int(minf(r.size.x, r.size.y) * 0.5))
+	sb.bg_color = c
+	sb.set_border_width_all(edge)
+	sb.border_color = ec
+	sb.shadow_size = glow
+	sb.shadow_color = _a(ec if edge > 0 else c, 0.30 * maxf(ec.a, c.a)) if glow > 0 else Color.TRANSPARENT
+	sb.draw(ci.get_canvas_item(), r)
+
+func _shade(r: Rect2, c: Array) -> void:     # haut gauche, haut droite, bas droite, bas gauche
+	draw_polygon(PackedVector2Array([r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)]), PackedColorArray(c))
+
+func _lane(l: int) -> float:
+	return EDGE + LW * (l + 0.5)
+
+func _draw_flat(ac: Color) -> void:
+	var base := Color(0.016, 0.014, 0.030).lerp(ac, 0.030)
+	var w := LW * 4.0
+	var hi := _a(base, 0.80)
+	var lo := _a(base, 0.95)
+	var no := _a(base, 0.0)
+	_shade(Rect2(EDGE, -60, w, 1200), [hi, hi, lo, lo])
+	_shade(Rect2(EDGE - 90, -60, 90, 1200), [no, _a(base, 0.45), _a(base, 0.60), no])
+	_shade(Rect2(EDGE + w, -60, 90, 1200), [_a(base, 0.45), no, no, _a(base, 0.60)])
+	# une mesure se devine, un temps se sent à peine
+	for b in range(maxi(bi, 0), beats.size()):
+		var z: float = (beats[b] - t) / approach
+		if z > 1.1:
+			break
+		if z > -0.2:
+			draw_rect(Rect2(EDGE, HIT - z * TALL - 1.0, w, 2.0), _a(ac.lerp(Color.WHITE, 0.3), 0.16 if b % 4 == 0 else 0.05))
+	for i in range(1, 4):
+		draw_rect(Rect2(EDGE + LW * i - 0.5, -60, 1, 1200), Color(1, 1, 1, 0.055))
+	for l in 4:
+		if pressed[l] or holding[l] != null:
+			var c := note_color(l, cside())
+			_shade(Rect2(EDGE + LW * l, HIT - 230.0, LW, 230.0), [_a(c, 0.0), _a(c, 0.0), _a(c, 0.15), _a(c, 0.15)])
+	# vie à gauche, Couronne à droite
+	var ink := Color("fff0d6").lerp(Color("e9fbff"), main.phase)
+	_gauge(EDGE - 24.0, life / 100.0, Color("ff4d5e") if life < 30 else ink)
+	_gauge(EDGE + w + 16.0, (crown_until - t) / (CROWN_BEATS * spb) if crowned() else gauge / 100.0, Color("ffd166") if gauge >= 100 or crowned() else Color("e0a63c"))
+	for l in 4:
+		var c := note_color(l, cside())
+		var x := _lane(l)
+		var on: bool = pressed[l]
+		_pill(self, Rect2(x - 58, HIT - HALF - 2, 116, HALF * 2 + 4), _a(c, 0.42 if on else 0.07), 3, _a(c, 1.0 if on else 0.80))
+		_text(self, Game.bold, Vector2(x, HIT + 64), Game.key_label(l), 26, _a(c, 0.95 if on else 0.55))
+	_draw_gates_flat()
+	_draw_notes()
+
+func _gauge(x: float, v: float, c: Color) -> void:
+	var h := 520.0
+	_pill(self, Rect2(x, HIT - h, 8, h), Color(1, 1, 1, 0.09))
+	v = clampf(v, 0.0, 1.0)
+	if v > 0.004:
+		_pill(self, Rect2(x, HIT - maxf(8.0, h * v), 8, maxf(8.0, h * v)), c)
+
+func _draw_gates_flat() -> void:
+	for g in gates:
+		var z: float = (g.t - t) / approach
+		if z < -0.12 or z > 1.1 or g.state == 1:
+			continue
+		var to_moon := side == 0
+		var c := (main.cb as Color) if to_moon else (main.ca as Color)
+		var f := (1.0 - smoothstep(0.95, 1.1, z)) * (1.0 if g.state == 0 else 0.3)
+		var y := HIT - z * TALL
+		_pill(self, Rect2(EDGE + 6, y - 20, LW * 4 - 12, 40), _a(c, 0.92 * f))
+		_text(self, Game.bold, Vector2(960, y + 10), Game.key_label(4).to_upper(), 28, _a(Color(0.02, 0.03, 0.05), f))
+		_text(self, Game.bold, Vector2(960, y - 34), Game.t("LUNE ×%s") % ("%.1f" % moon_mult()).replace(".0", "").replace(".", Game.dot()) if to_moon else Game.t("RETOUR AU SOLEIL"), 26, _a(c, f))
+
+func _note_flat(n: Dictionary, ghost: bool) -> void:
+	var z: float = (n.t - t) / approach
+	var ze: float = (n.t + n.dur - t) / approach
+	if z > 1.12 or ze < -0.2 or n.state == 2:
+		return
+	var c := note_color(n.lane, vside if guided else n.side)
+	if crowned() and not ghost:
+		c = c.lerp(Color("ffd166"), 0.55)
+	var x := _lane(n.lane)
+	var dim := 0.14 if ghost else (0.25 if n.state >= 3 else 1.0)
+	var al := (1.0 - smoothstep(1.0, 1.1, z)) * dim * seen(z)
+	if n.dur > 0.0:
+		var a := maxf(z, 0.0) if n.state == 1 else z
+		var y0 := HIT - minf(ze, 1.2) * TALL
+		var y1 := HIT - a * TALL
+		var k := 0.62 if n.state == 1 else 0.30
+		if effaces or fadein or lamp:     # le corps se cache par morceaux, comme les notes
+			var e := minf(ze, 1.12)
+			for i in 12:
+				var za := lerpf(a, e, i / 12.0)
+				var zb := lerpf(a, e, (i + 1) / 12.0)
+				grid(self, n.lane - 1.5 - 0.24, n.lane - 1.5 + 0.24, za, zb, _a(c, (k + 0.2) * dim * seen(za)), _a(c, (k + 0.2) * dim * seen(zb)), 1)
+		elif y1 - y0 > 1.0:
+			_pill(self, Rect2(x - 31, y0, 62, y1 - y0), _a(c, k * dim), 4, _a(c, 0.95 * dim))
+	if n.state == 1 or z < -0.2 or al < 0.01:
+		return
+	var y := HIT - z * TALL
+	_pill(self, Rect2(x - 56, y - HALF, 112, HALF * 2), _a(c, al), 2, _a(c.darkened(0.55), al))
+	if not ghost:
+		_pill(self, Rect2(x - 42, y - HALF + 6, 84, 6), _a(c.lerp(Color.WHITE, 0.75), 0.75 * al))
+
+## Une frappe : la gélule s'ouvre et s'efface. Rien ne part vers le haut, où arrivent les notes.
+func _draw_fx_flat() -> void:
+	for b in bursts:
+		var k: float = 1.0 - b.a
+		var x := _lane(b.l)
+		var g: float = 15.0 * (1.0 - k * k) * b.p
+		_pill(fx, Rect2(x - 58 - g, HIT - HALF - 2 - g * 0.6, 116 + 2 * g, HALF * 2 + 4 + g * 1.2), _a(b.c, 0.40 * k * k), 3, _a(b.c, k))
+	for l in 4:
+		if holding[l] != null:
+			var c := note_color(l, cside())
+			_pill(fx, Rect2(_lane(l) - 58, HIT - HALF - 2, 116, HALF * 2 + 4), _a(c, 0.45), 3, _a(c.lerp(Color.WHITE, 0.4), 0.95), 12 + int(5.0 * sin(real * 9.0)))
+	for s in sparks:
+		var k: float = 1.0 - s.a
+		fx.draw_line(s.p, s.p - s.v * 0.012, _a(s.c, k * 0.8), 1.0 + 2.0 * k)
 
 func _plate(c: Vector2, r: Vector2) -> void:
 	var pts := PackedVector2Array([c])
@@ -1175,20 +1303,20 @@ func _hud() -> void:
 	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Essai, Échap pour revenir") if not essai.is_empty() else "") + (Game.t("   Démo") if auto else "") + (Game.t("   Partie de %s") % rejeu.nom if not rejeu.is_empty() else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
 	hud.draw_rect(Rect2(0, 0, 1920, 5), _a(Color.WHITE, 0.08))
 	hud.draw_rect(Rect2(0, 0, 1920 * clampf(t / song.duration, 0, 1), 5), accent())
-	_text(hud, Game.light, Vector2(640, 985), Game.t("Vie"), 24, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(hud, Game.bold if gauge >= 100 else Game.light, Vector2(1280, 985), Game.key_label(5) + Game.t(" : Couronne !") if gauge >= 100 else Game.t("Couronne"), 24, Color("ffd166") if gauge >= 100 else _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	_text(hud, Game.light, Vector2(EDGE - 12 if flat else 640.0, 970 if flat else 985), Game.t("Vie"), 24, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(hud, Game.bold if gauge >= 100 else Game.light, Vector2(EDGE + LW * 4 + 12 if flat else 1280.0, 970 if flat else 985), Game.key_label(5) + Game.t(" : Couronne !") if gauge >= 100 else Game.t("Couronne"), 24, Color("ffd166") if gauge >= 100 else _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
 	var mt := Game.mods_text()
 	if mt != "":
 		_text(hud, Game.bold, Vector2(70, 176), "%s   ×%s" % [mt, ("%.2f" % mod_mult).replace(".", Game.dot())], 26, accent(), HORIZONTAL_ALIGNMENT_LEFT)
 	# combo et jugement : hors du chemin des notes, sur un fond sombre
-	var at := Vector2(400, 560) if flat else Vector2(960, 440)
+	var at := Vector2(440, 600) if flat else Vector2(960, 440)
 	var ja := (t - judge_t) / rate
 	if paused:
 		ja = 9.0
-	if not paused and (combo >= 5 or (ja < 0.45 and total_hits > 0)):
+	if not flat and not paused and (combo >= 5 or (ja < 0.45 and total_hits > 0)):
 		_plate(at + Vector2(0, 6), Vector2(230, 105))
 	if combo >= 5 and not paused:
-		_text(hud, Game.bold, at, str(combo), int(84 + 14 * combo_pop + 20 * main.heat), _a(ink.lerp(accent(), 0.5 * main.heat), 0.95))
+		_text(hud, Game.bold, at, str(combo), int(108 + 10 * combo_pop if flat else 84 + 14 * combo_pop + 20 * main.heat), _a(ink.lerp(accent(), 0.5 * main.heat), 0.95))
 	if ja < 0.45 and total_hits > 0:
 		var c: Color = [Color("ffd166"), accent().lerp(Color.WHITE, 0.3), ink, Color("ff6a78")][judge]
 		_text(hud, Game.bold, at + Vector2(0, 48 - 8 * exp(-ja * 18.0)), Game.t(NAMES[judge]), 36, _a(c, 1.0 - smoothstep(0.25, 0.45, ja)))
@@ -1213,13 +1341,18 @@ func _hud() -> void:
 		var al := minf(ma * 9.0, 1.0) * (1.0 - smoothstep(1.0, 1.5, ma))
 		var big := msg == "DROP" or msg.begins_with(Game.t("COURONNE"))
 		var sz := int((120.0 if big else 64.0) * (1.0 + 0.9 * exp(-ma * 14.0)))
+		var mp := Vector2(960, 236)
+		if flat:     # jamais par-dessus les notes
+			sz = 64 if big else 44
+			mp = Vector2(440, 440)
+			sz = mini(sz, int(sz * 430.0 / maxf(1.0, Game.bold.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x)))
 		var off := 22.0 * exp(-ma * 7.0) + (3.0 if big else 0.0)
-		_text(hud, Game.bold, Vector2(960 - off, 236), msg, sz, _a(main.ca, al * 0.6))
-		_text(hud, Game.bold, Vector2(960 + off, 236), msg, sz, _a(main.cb, al * 0.6))
-		_text(hud, Game.bold, Vector2(960, 236), msg, sz, _a(ink, al))
+		_text(hud, Game.bold, mp - Vector2(off, 0), msg, sz, _a(main.ca, al * 0.6))
+		_text(hud, Game.bold, mp + Vector2(off, 0), msg, sz, _a(main.cb, al * 0.6))
+		_text(hud, Game.bold, mp, msg, sz, _a(ink, al))
 	if t < 0.0 and practice == 0:
 		_text(hud, Game.light, Vector2(960, 600), Game.t("Joue avec   %s  %s  %s  %s") % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], 34, ink)
-		_text(hud, Game.light, Vector2(960, 646), Game.t("Carte de %s") % song.mapper if guided and song.mapper != "" else ("" if guided else Game.key_label(4) + (Game.t(" : partir côté Lune") if side == 0 else Game.t(" : partir côté Soleil")) + Game.t(". La Lune multiplie puis s’éteint, le Soleil la recharge")), 28, _a(ink, 0.8))
+		_text(hud, Game.light, Vector2(960, 1026 if flat else 646), Game.t("Carte de %s") % song.mapper if guided and song.mapper != "" else ("" if guided else Game.key_label(4) + (Game.t(" : partir côté Lune") if side == 0 else Game.t(" : partir côté Soleil")) + Game.t(". La Lune multiplie puis s’éteint, le Soleil la recharge")), 28, _a(ink, 0.8))
 	if life < 30 and not nofail:
 		hud.draw_rect(Rect2(0, 0, 1920, 1080), Color(0.8, 0.02, 0.06, 0.10 + 0.05 * sin(real * 8.0)))
 	if dead:

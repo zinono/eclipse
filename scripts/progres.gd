@@ -24,13 +24,11 @@ const SUCCES := [
 	["createur", "Architecte", "Enregistrer un niveau dans l’éditeur", "Architecte"],
 	["publie", "Étoile montante", "Publier un niveau en ligne", "Compositeur"],
 	["explore", "Explorateur", "Jouer 5 niveaux de la communauté", "Explorateur"],
-	["defi", "Rendez-vous", "Jouer le défi du jour", ""],
-	["defis7", "Fidèle", "Jouer 7 défis du jour", "Fidèle"],
 	["niveau10", "Constellation", "Atteindre le niveau 10", ""],
 	["niveau30", "Galaxie", "Atteindre le niveau 30", "Galactique"]]
 
 static func empty() -> Dictionary:
-	return {"xp": 0, "parties": 0, "notes": 0, "secondes": 0, "succes": {}, "vues": [], "defis": [], "titre": ""}
+	return {"xp": 0, "parties": 0, "notes": 0, "secondes": 0, "succes": {}, "vues": [], "titre": ""}
 
 ## Expérience pour passer du niveau n au suivant.
 static func need(n: int) -> int:
@@ -103,18 +101,6 @@ static func add(r: Dictionary) -> Dictionary:
 	win.call("niveau30", after >= 30)
 	Game.save()
 	return {"gain": gain, "avant": before, "apres": after, "neufs": got}
-
-## Le défi du jour vient d'être joué.
-static func daily(day: int) -> Array:
-	var got := []
-	if not Game.prog.defis.has(day):
-		Game.prog.defis.append(day)
-	if grant("defi"):
-		got.append("defi")
-	if Game.prog.defis.size() >= 7 and grant("defis7"):
-		got.append("defis7")
-	Game.save()
-	return got
 
 static func titles() -> Array:
 	var o := [""]

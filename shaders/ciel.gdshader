@@ -1,5 +1,5 @@
 shader_type canvas_item;
-// Huit mondes autour du même astre : océan, tunnel, nébuleuse, cristal, ville, dunes, abysses, jardin.
+// Cinq mondes organiques autour du même astre : océan, nébuleuse, dunes, abysses, jardin (numéros 0, 2, 5, 6, 7).
 uniform float spec[32];
 uniform float phase = 0.0;
 uniform float beat = 0.0;
@@ -15,6 +15,7 @@ uniform int scene_b = 0;
 uniform float scene_mix = 1.0;
 uniform int rich = 1;
 uniform float montee = 0.0;
+uniform float calme = 0.0;     // effets légers : le monde n'est plus qu'une lueur derrière la piste
 uniform vec3 ca : source_color = vec3(1.0, 0.48, 0.24);
 uniform vec3 cb : source_color = vec3(0.37, 0.9, 0.82);
 
@@ -66,19 +67,6 @@ vec3 ocean(vec2 p, vec3 g, vec3 g2, vec3 top, vec3 hor) {
 	}
 	return c;
 }
-vec3 tunnel(vec2 p, vec3 g, vec3 g2) {
-	float r = length(p) + 0.001; float dep = 0.34 / r;
-	float a = atan(p.x, -p.y) / TAU + 0.5 + 0.05 * sin(dep * 0.8 + clock * 0.35) + clock * 0.012;
-	float z = dep + travel; float sg = a * 18.0;
-	float aw = clamp(0.012 / r, 0.012, 0.2);
-	float ring = smoothstep(0.03 + aw, 0.0, abs(fract(z) - 0.5));
-	float seg = smoothstep(0.03 + aw * 0.6, 0.0, abs(fract(sg) - 0.5));
-	vec2 id = vec2(floor(z + 0.5), mod(floor(sg + 0.5), 18.0));
-	float h = hash(id); float lit = spec[int(id.y * 5.0) % 32];
-	float cell = step(0.66, h) * lit * lit;
-	vec3 c = mix(g, g2, 0.5 + 0.5 * sin(z * 0.7)) * (ring * 0.55 + seg * 0.30) + mix(g2, g, h) * cell * 0.75;
-	return c * smoothstep(0.10, 0.75, r) * (0.65 + 0.6 * beat) + g * 0.02;
-}
 vec3 nebula(vec2 p, vec3 g, vec3 g2) {
 	float r = length(p); float t = 0.55 / (r + 0.25) + clock * 0.06;
 	vec2 q = mat2(vec2(cos(t), sin(t)), vec2(-sin(t), cos(t))) * p;
@@ -86,62 +74,6 @@ vec3 nebula(vec2 p, vec3 g, vec3 g2) {
 	vec3 c = mix(g * 0.9, g2, smoothstep(0.35, 0.7, m)) * pow(n * m * 2.3, 2.2) * (0.62 + 0.5 * beat);
 	c += (stars(q, 34.0) + 0.6 * stars(q + 5.0, 70.0)) * vec3(1.0, 0.96, 0.92) * 0.8;
 	return c + g2 * 0.012;
-}
-vec3 cristal(vec2 p, vec3 g, vec3 g2) {
-	float a = atan(p.y, p.x) + clock * 0.05, r = length(p); float k = TAU / 8.0;
-	a = abs(mod(a, k) - k * 0.5); vec2 q = vec2(cos(a), sin(a)) * r * 1.6; vec3 c = vec3(0.0);
-	int n = rich == 1 ? 5 : 3;
-	for (int i = 0; i < n; i++) {
-		q = abs(q) - vec2(0.34 + 0.05 * sin(clock * 0.23), 0.17 + 0.03 * beat);
-		float w = 0.55 + 0.12 * sin(clock * 0.11 + float(i)); q = mat2(vec2(cos(w), sin(w)), vec2(-sin(w), cos(w))) * q * 1.28;
-		float d = abs(sin(length(q) * 5.0 - travel * 1.2 + float(i)) / 5.0);
-		c += mix(g, g2, fract(float(i) * 0.37 + r)) * pow(0.011 / (d + 0.004), 1.25) * 0.17;
-	}
-	return c * smoothstep(0.12, 0.6, r) * (0.55 + 0.75 * beat) + g * 0.015;
-}
-// ---- ville : gratte-ciel dont les fenêtres suivent le spectre, sol en grille
-vec3 ville(vec2 p, vec3 g, vec3 g2, vec3 top, vec3 hor) {
-	float up = -p.y;
-	vec3 c = mix(top, hor * 1.3, exp(-abs(up) * 5.0));
-	if (up > 0.0) {
-		c += stars(p, 52.0) * 0.5 * smoothstep(0.1, 0.3, up);
-		// faisceaux de projecteurs
-		for (int i = 0; i < (rich == 1 ? 4 : 2); i++) {
-			float fi = float(i); float bx = -0.75 + fi * 0.5; float a = sin(clock * (0.25 + fi * 0.07) + fi * 2.1) * 0.5;
-			float dx = (p.x - bx) - up * a;
-			c += mix(g, g2, fract(fi * 0.5)) * smoothstep(0.02 + up * 0.09, 0.0, abs(dx)) * exp(-up * 3.2) * (0.05 + 0.20 * beat * intensity);
-		}
-	} else {
-		float dep = -up + 0.004; float z = 0.09 / dep;
-		vec2 q = vec2(p.x / dep * 0.9, z * 2.2 + travel * 1.6);
-		vec2 aw = vec2(fwidth(q.x), 0.06 + 0.14 * z);
-		float l = smoothstep(aw.x * 1.5 + 0.02, 0.0, abs(fract(q.x) - 0.5)) + smoothstep(min(aw.y, 0.5), 0.0, abs(fract(q.y) - 0.5));
-		c = top * 0.7 + mix(g2, g, exp(-dep * 5.0)) * l * (0.20 + 0.35 * beat) * smoothstep(0.0, 0.06, dep);
-		c += g * exp(-dep * 60.0) * 0.5;
-	}
-	return c;
-}
-vec4 ville_avant(vec2 p, vec3 g, vec3 g2) {
-	float up = -p.y; vec4 o = vec4(0.0);
-	if (up < 0.0) return o;
-	for (int l = 0; l < 3; l++) {
-		float fl = float(l); float f = 15.0 - fl * 3.6; float x = p.x * f + fl * 37.3 + clock * 0.02 * (fl + 1.0);
-		float id = floor(x); float h = hash(vec2(id, fl * 5.0));
-		float top = (0.03 + (0.10 + 0.075 * fl) * h) * mix(0.34, 1.0, smoothstep(0.10, 0.5 + 0.1 * fl, abs(p.x)));
-		float fx = fract(x); float w = step(0.03 + 0.10 * hash(vec2(id, 3.0)), fx) * step(fx, 0.97);
-		top += (h > 0.8 ? 0.03 : 0.0) * step(abs(fx - 0.5), 0.02);
-		float in_ = w * step(up, top);
-		if (in_ > 0.5) {
-			vec2 q = vec2(fx * 7.0, up * f * 9.0); vec2 c = floor(q); vec2 r = fract(q);
-			float on = step(0.52, hash(c + vec2(id * 7.0, fl))) * step(0.22, r.x) * step(r.x, 0.80) * step(0.25, r.y) * step(r.y, 0.75);
-			float s = spec[int(mod(id * 7.0 + c.x, 30.0))];
-			vec3 k = mix(g, g2, hash(c + id)) * on * (0.10 + 1.0 * s * s) * (0.5 + 0.25 * fl);
-			vec3 b = mix(g * 0.12, vec3(0.004, 0.003, 0.012), 0.45 + 0.27 * fl);
-			b += g2 * 0.35 * smoothstep(0.012, 0.0, top - up) * (0.3 + beat);
-			o = vec4(b + k, 1.0);
-		}
-	}
-	return o;
 }
 // ---- dunes : crêtes qui se chevauchent sous un grand soleil
 vec3 dunes(vec2 p, vec3 g, vec3 g2, vec3 top, vec3 hor) {
@@ -190,18 +122,10 @@ vec4 abysses_avant(vec2 p, vec3 g, vec3 g2) {
 	}
 	return o;
 }
-// ---- jardin : collines, lac et grand torii devant l'astre
+// ---- jardin : collines et lac
 vec3 jardin(vec2 p, vec3 g, vec3 g2, vec3 top, vec3 hor) {
 	vec3 c = ocean(p, mix(g, g2, 0.25), mix(g2, vec3(1.0, 0.6, 0.75), 0.35), top * 1.3, hor * 1.25);
 	return c;
-}
-float torii(vec2 p) {
-	float up = -p.y, x = abs(p.x); float r = 1.0;
-	r = min(r, max(abs(x - 0.222 + up * 0.05) - 0.0125, max(up - 0.262, -up - 0.012)));
-	r = min(r, max(abs(up - 0.205) - 0.0085, x - 0.262));
-	r = min(r, max(abs(up - 0.268 - 0.16 * x * x) - 0.0125, x - 0.300));
-	r = min(r, max(abs(up - 0.292 - 0.24 * x * x) - 0.0060, x - 0.325));
-	return min(r, max(x - 0.0125, abs(up - 0.236) - 0.026));
 }
 vec4 jardin_avant(vec2 p, vec3 g, vec3 g2) {
 	float up = -p.y; vec4 o = vec4(0.0);
@@ -209,24 +133,17 @@ vec4 jardin_avant(vec2 p, vec3 g, vec3 g2) {
 		float fl = float(l); float r = (0.055 - 0.02 * fl + 0.085 * vnoise(vec2(p.x * (4.0 + fl * 5.0) + fl * 9.0, fl))) * smoothstep(0.02, 0.6, abs(p.x) - 0.10 * fl) + 0.006;
 		if (up < r) o = vec4(mix(g * 0.17, vec3(0.006, 0.004, 0.012), 0.45 + 0.4 * fl) + g * 0.18 * smoothstep(0.006, 0.0, r - up), 1.0);
 	}
-	float px = 1.5 * fwidth(p.x); float d = up > 0.0 ? torii(p) : torii(vec2(p.x + 0.010 * sin(p.y * 90.0 + clock * 2.0) * (p.y * 5.0), -p.y));
-	float k = smoothstep(px, -px, d); vec3 b = vec3(0.010, 0.004, 0.012) + g * 0.55 * smoothstep(-0.0055, 0.0, d) * (0.6 + 0.6 * beat);
-	if (up > 0.0) o = mix(o, vec4(b, 1.0), k); else o = vec4(b * 0.6, k * 0.55 * exp(up * 7.0));
 	return o;
 }
-bool sol(int s) { return s == 0 || s == 4 || s == 5 || s == 7; }
+bool sol(int s) { return s == 0 || s == 5 || s == 7; }
 vec4 avant(int s, vec2 p, vec3 g, vec3 g2) {
-	if (s == 4) return ville_avant(p, g, g2);
 	if (s == 5) return dunes_avant(p, g, g2);
 	if (s == 6) return abysses_avant(p, g, g2);
 	if (s == 7) return jardin_avant(p, g, g2);
 	return vec4(0.0);
 }
 vec3 world(int s, vec2 p, vec3 g, vec3 g2, vec3 top, vec3 hor) {
-	if (s == 1) return tunnel(p, g, g2);
 	if (s == 2) return nebula(p, g, g2);
-	if (s == 3) return cristal(p, g, g2);
-	if (s == 4) return ville(p, g, g2, top, hor);
 	if (s == 5) return dunes(p, g, g2, top, hor);
 	if (s == 6) return abysses(p, g, g2);
 	if (s == 7) return jardin(p, g, g2, top, hor);
@@ -242,10 +159,12 @@ void fragment() {
 	float m = smoothstep(0.0, 1.0, scene_mix);
 	vec3 col = world(scene_b, p, g, g2, top, hor);
 	if (m < 0.999) col = mix(world(scene_a, p, g, g2, top, hor), col, m);
+	vec3 uni = mix(g * 0.032, mix(g, g2, 0.25) * 0.20, exp(-abs(up + 0.06) * 2.2));
+	col = mix(col, uni + col * 0.40, calme);
 	float sea = (sol(scene_b) ? m : 0.0) + (sol(scene_a) ? 1.0 - m : 0.0);
 	float vis = up > 0.0 ? 1.0 : 1.0 - sea;
 	// vitesse lumière : traits qui jaillissent de l'astre
-	float speed = clamp(intensity * 1.2 - 0.45 + heat * 0.35 + drop, 0.0, 1.6);
+	float speed = clamp(intensity * 1.2 - 0.45 + heat * 0.35 + drop, 0.0, 1.6) * (1.0 - calme);
 	if (speed > 0.01) for (int l = 0; l < (rich == 1 ? 3 : 1); l++) {
 		float n = 70.0 + float(l) * 37.0; float s = (ang / TAU + 0.5) * n; float id = floor(s); float h = hash(vec2(id, float(l) * 9.0));
 		float pos = fract(h * 5.0 + travel * (0.18 + 0.25 * h)); float rr = 0.16 + pos * pos * 1.3;
@@ -259,12 +178,13 @@ void fragment() {
 	float fil = 0.6 + 0.4 * vnoise(vec2(ang * 11.0 + 40.0, d * 5.0 - clock * 0.35));
 	float len = 0.012 + (0.11 + 0.09 * crown + 0.12 * drop) * s * s;
 	col += g * halo * mix(0.35, 1.0, vis);
-	col += g * smoothstep(len, 0.0, edge) * step(0.0, edge) * fil * vis * (0.6 + 0.6 * phase + 0.5 * crown);
-	// anneau du spectre, détaché de l'astre
-	float seg = floor((ang / TAU + 0.5) * 96.0); float sa = spectre(((seg + 0.5) / 96.0 - 0.5) * TAU);
-	float rb = R + 0.055 + 0.02 * beat;
-	float bar = step(rb, d) * step(d, rb + 0.004 + 0.085 * sa * sa) * step(0.28, fract((ang / TAU + 0.5) * 96.0));
-	col += mix(g2, vec3(1.0), 0.25) * bar * vis * 0.75 * smoothstep(0.3, 0.75, intensity);
+	col += g * smoothstep(len, 0.0, edge) * step(0.0, edge) * fil * vis * (1.0 - 0.45 * calme) * (0.6 + 0.6 * phase + 0.5 * crown);
+	// voile du spectre, détaché de l'astre : une flamme continue, sans angle
+	float sa = spectre(clamp(abs(ang) + 0.05 * sin(ang * 9.0 + clock * 1.3), 0.0, PI - 0.001));
+	float rb = R + 0.052 + 0.02 * beat + 0.004 * sin(ang * 5.0 - clock * 0.9);
+	float w = (d - rb) / (0.010 + 0.095 * sa * sa);
+	float voile = smoothstep(-0.06, 0.10, w) * exp(-max(w, 0.0) * 2.1) * (0.30 + 0.45 * fil) + 0.55 * exp(-abs(d - rb) * 420.0);
+	col += mix(g2, vec3(1.0), 0.22) * voile * vis * 0.8 * smoothstep(0.3, 0.75, intensity) * (1.0 - calme);
 	// disque, puis lune
 	float px = fwidth(d) * 1.2, disc = smoothstep(px, -px, edge) * vis;
 	vec3 sun = mix(g * 1.2, mix(g, vec3(1.0, 0.85, 0.5), 0.5) * 1.5, smoothstep(-0.03 - 0.12 * (1.0 - sea), R, up));
@@ -276,8 +196,9 @@ void fragment() {
 	col += mix(g, vec3(1.0), 0.45) * 1.25 * exp(-abs(edge) * 210.0) * phase * vis * (0.75 + 0.6 * beat);
 	// premier plan : passe devant l'astre
 	vec4 av = avant(scene_b, p, g, g2) * vec4(1.0, 1.0, 1.0, m);
+	av.rgb = mix(av.rgb, uni * 0.50 + av.rgb * 0.62, calme);
 	col = mix(col, av.rgb, av.a);
-	if (m < 0.999) { av = avant(scene_a, p, g, g2); col = mix(col, av.rgb, av.a * (1.0 - m)); }
+	if (m < 0.999) { av = avant(scene_a, p, g, g2); av.rgb = mix(av.rgb, uni * 0.50 + av.rgb * 0.62, calme); col = mix(col, av.rgb, av.a * (1.0 - m)); }
 	// la montée aspire la lumière vers l'astre, jusqu'au drop
 	if (montee > 0.01) {
 		float q = fract(d * 2.6 + clock * (0.5 + montee * 1.4)); float an = hash(vec2(floor((ang / TAU + 0.5) * 60.0), 5.0));

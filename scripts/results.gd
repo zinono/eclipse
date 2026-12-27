@@ -8,7 +8,6 @@ const PRO := preload("res://scripts/progres.gd")
 var prog := {}                # expérience et succès gagnés
 var net := ""                 # état de l'envoi du score
 var net_won := ""
-var jour_defi := -1
 
 func _ready() -> void:
 	z_index = 110
@@ -16,18 +15,15 @@ func _ready() -> void:
 	pos = Vector2(960, 310)
 	rad = 180.0
 	kk = -0.95
-	jour_defi = main.defi
 	var real_play: bool = not r.auto and not r.practice and r.rejeu == ""
 	if not r.dead and real_play:
 		record = Game.submit(r.song, r.diff, r)
 	if real_play:
 		prog = PRO.add(r)
 	if not r.dead and real_play:
-		if jour_defi >= 0:
-			prog.neufs += PRO.daily(jour_defi)
 		if Reseau.connected() and not Game.opt.mods.has("AT"):
 			net = Game.t("envoi")
-			Reseau.after(self, Reseau.submit.bind(r, jour_defi), func(q):
+			Reseau.after(self, Reseau.submit.bind(r), func(q):
 				if q.ok:
 					net = str(int(q.d.place))
 					net_won = Game.t("+%d points") % int(q.d.gain) if int(q.d.get("gain", 0)) > 0 else ""
@@ -67,19 +63,17 @@ func _leave() -> void:
 	main.play_sfx("move")
 	if r.rejeu != "":
 		main.show_online(main.online)
-	elif jour_defi >= 0:
-		main.show_online({"tab": "defi"})
 	else:
 		main.show_menu()
 
 func _again() -> void:
 	if r.rejeu == "":
 		main.play_sfx("select")
-		main.again(r.song, r.diff)
+		main.start_song(r.song, r.diff)
 
 func _board() -> void:
 	main.play_sfx("select")
-	main.show_online({"tab": "defi"} if jour_defi >= 0 else {"tab": "scores", "song": r.song, "diff": r.diff})
+	main.show_online({"tab": "scores", "song": r.song, "diff": r.diff})
 
 func _fix() -> void:
 	if can_apply():
@@ -168,4 +162,4 @@ func _draw() -> void:
 	if applied:
 		m = Game.t("Décalage %s : %+d ms") % [Game.t("de ce morceau") if r.guided else Game.t("général"), Game.song_offsets.get(Game.songs[r.song].id, 0) if r.guided else Game.opt.offset]
 	both(Game.light, Vector2(960, 978), m, 28)
-	_foot(([[Game.t("R rejouer"), _again]] if r.rejeu == "" else []) + ([[Game.t("C corriger le décalage"), _fix]] if can_apply() else []), [[Game.t("L classement"), _board], [Game.t("Entrée continuer") if r.rejeu != "" or jour_defi >= 0 else Game.t("Entrée menu"), _leave]])
+	_foot(([[Game.t("R rejouer"), _again]] if r.rejeu == "" else []) + ([[Game.t("C corriger le décalage"), _fix]] if can_apply() else []), [[Game.t("L classement"), _board], [Game.t("Entrée continuer") if r.rejeu != "" else Game.t("Entrée menu"), _leave]])

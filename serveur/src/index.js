@@ -6,7 +6,7 @@ import { routes as scores } from './scores.js';
 
 const ROUTES = { ...comptes, ...maps, ...scores };
 const LIBRES = new Set(['POST /v1/inscription', 'POST /v1/connexion', 'POST /v1/secours', 'POST /v1/lien/debut', 'POST /v1/lien/suite', 'GET /v1/lien/aller', 'POST /v1/lien/aller', 'GET /v1/lien/retour',
-  'GET /v1/maps', 'GET /v1/maps/:', 'GET /v1/maps/:/fichier', 'GET /v1/scores', 'GET /v1/rejeu', 'GET /v1/classement', 'GET /v1/joueurs/:', 'GET /v1/defi']);
+  'GET /v1/maps', 'GET /v1/maps/:', 'GET /v1/maps/:/fichier', 'GET /v1/scores', 'GET /v1/rejeu', 'GET /v1/classement', 'GET /v1/joueurs/:']);
 const json = (d, statut = 200) => new Response(JSON.stringify(d), { status: statut, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 
 function trouver(methode, chemin) {

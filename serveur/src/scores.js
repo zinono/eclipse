@@ -1,17 +1,9 @@
-// Scores, classements, défi du jour, profils publics.
+// Scores, classements, profils publics.
 import { refuse, maintenant, nombre, entier, frein, simple } from './outils.js';
 import { ORIGINAUX } from './originaux.js';
 import { profil } from './comptes.js';
 
 const MODS = { EZ: 0.5, NF: 0.5, HR: 1.15, HD: 1.1, FI: 1.1, FL: 1.2, SD: 1, MR: 1, RD: 1 };
-const JOUR = 86400;
-export const jour = () => Math.floor(Date.now() / 1000 / JOUR);
-/** Le défi change à minuit UTC : même morceau, même difficulté et mêmes modificateurs pour tout le monde. */
-export function defi(j) {
-  const d = Object.keys(ORIGINAUX).sort();
-  const h = ((j * 2654435761) >>> 0) / 4294967296, k = ((j * 40503 + 12345) >>> 0) % 1000;
-  return { jour: j, carte: d[Math.floor(h * d.length)], mods: [[], ['HD'], ['MR'], ['FI'], ['HR'], ['FL'], ['MR', 'HD']][k % 7], fin: (j + 1) * JOUR };
-}
 const multi = (mods, vitesse) => {
   const r = vitesse / 100;
   return mods.reduce((a, m) => a * MODS[m], r >= 1 ? 1 + (r - 1) * 0.5 : Math.max(0.2, 1 - (1 - r) * 2));
@@ -67,18 +59,12 @@ export const routes = {
       q.push(rejeu ? env.DB.prepare('INSERT OR REPLACE INTO rejeux VALUES (?,?,?)').bind(moi.id, corps.carte, rejeu) : env.DB.prepare('DELETE FROM rejeux WHERE joueur = ? AND carte = ?').bind(moi.id, corps.carte));
     } else if (pts > avant.points) q.push(env.DB.prepare('UPDATE scores SET points = ? WHERE joueur = ? AND carte = ?').bind(pts, moi.id, corps.carte));
     if (c.map) q.push(env.DB.prepare('UPDATE maps SET jouees = jouees + 1 WHERE id = ?').bind(c.map));
-    const d = defi(jour());
-    let auDefi = false;
-    if (corps.defi === d.jour && corps.carte === 'o:' + d.carte && vitesse === 100 && mods.slice().sort().join() === d.mods.slice().sort().join()) {
-      auDefi = true;
-      q.push(env.DB.prepare('INSERT INTO defis VALUES (?,?,?,?,?) ON CONFLICT(jour, joueur) DO UPDATE SET score = MAX(score, excluded.score), precis = CASE WHEN excluded.score > score THEN excluded.precis ELSE precis END').bind(d.jour, moi.id, score, precis, t));
-    }
     if (q.length) await env.DB.batch(q);
     const p = (await env.DB.prepare('SELECT points FROM scores WHERE joueur = ? AND points > 0 ORDER BY points DESC LIMIT 100').bind(moi.id).all()).results;
     const somme = p.reduce((a, x, i) => a + x.points * Math.pow(0.95, i), 0);
     await env.DB.prepare('UPDATE joueurs SET points = ?, parties = parties + 1, vu = ? WHERE id = ?').bind(somme, t, moi.id).run();
     const place = (await env.DB.prepare('SELECT COUNT(*) + 1 n FROM scores WHERE carte = ? AND score > ?').bind(corps.carte, mieux ? score : avant.score).first()).n;
-    return { record: mieux, place, points: Math.round(somme), gain: Math.round(somme - moi.points), valeur: Math.round(pts), defi: auDefi };
+    return { record: mieux, place, points: Math.round(somme), gain: Math.round(somme - moi.points), valeur: Math.round(pts) };
   },
   'GET /v1/scores': async ({ env, url, moi }) => {
     const c = url.searchParams.get('carte') || refuse('valeur');
@@ -112,10 +98,5 @@ export const routes = {
     ]);
     const { admin, ...vu } = profil(j);
     return { joueur: { ...vu, place: j.points > 0 ? p.results[0].n : 0, maps: m.results[0].n, aimes: m.results[0].aimes, ami: a.results.length > 0 }, scores: s.results };
-  },
-  'GET /v1/defi': async ({ env, moi }) => {
-    const d = defi(jour());
-    const r = (await env.DB.prepare('SELECT d.joueur, j.pseudo, j.c1, j.c2, j.embleme, j.titre, d.score, d.precis FROM defis d JOIN joueurs j ON j.id = d.joueur WHERE d.jour = ? AND j.banni = 0 ORDER BY d.score DESC, d.cree LIMIT 50').bind(d.jour).all()).results;
-    return { defi: d, scores: r };
   },
 };

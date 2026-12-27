@@ -70,7 +70,6 @@ var bass_slow := 0.0
 var env: Environment
 var online := {}              # où l'on était dans l'espace en ligne
 var last_menu := -1           # morceau à montrer en revenant au menu
-var defi := -1                # jour du défi en cours, -1 hors défi
 
 func _ready() -> void:
 	Input.use_accumulated_input = false
@@ -118,12 +117,12 @@ func _ready() -> void:
 	music = AudioStreamPlayer.new()
 	music.bus = "Music"
 	add_child(music)
-	for n in ["hit_0", "hit_0p", "hit_1", "hit_1p", "hit_2", "hit_2p", "lacher", "miss", "move", "tick", "select", "lune", "soleil", "couronne", "pret", "echec", "fin"]:
+	for n in ["hit_0", "miss", "move", "tick", "select", "lune", "soleil", "couronne", "pret", "echec", "fin"]:
 		var p := AudioStreamPlayer.new()
 		p.stream = load("res://audio/sfx_%s.wav" % n)
 		p.bus = "Sfx"
 		p.max_polyphony = 8
-		p.volume_db = {"hit_0": -10.0, "hit_0p": -9.0, "hit_1": -10.0, "hit_1p": -9.0, "hit_2": -13.0, "hit_2p": -12.0, "lacher": -14.0, "move": -10.0, "tick": -8.0, "pret": -8.0, "miss": -9.0}.get(n, -6.0)
+		p.volume_db = {"hit_0": -9.0, "move": -10.0, "tick": -8.0, "pret": -8.0, "miss": -9.0}.get(n, -6.0)
 		add_child(p)
 		sfx[n] = p
 	var cl := CanvasLayer.new()
@@ -153,12 +152,6 @@ func _ready() -> void:
 func play_sfx(n: String) -> void:
 	sfx[n].play()
 
-## Son plus brillant pour un PARFAIT, plus sourd pour un BIEN.
-func play_hit(j: int) -> void:
-	var p: AudioStreamPlayer = sfx["hit_%d%s" % [Game.opt.hitset, "p" if j == 0 else ""]]
-	p.pitch_scale = 0.82 if j == 2 else 1.0
-	p.play()
-
 func apply_volumes() -> void:
 	AudioServer.set_bus_volume_db(1, linear_to_db(maxf(0.0001, pow(Game.opt.music / 10.0, 1.6))))
 	AudioServer.set_bus_volume_db(2, linear_to_db(maxf(0.0001, pow(Game.opt.hits / 6.0, 1.6))))
@@ -167,7 +160,18 @@ func apply_fx() -> void:
 	env.glow_enabled = Game.opt.fx == 1
 	post.visible = Game.opt.fx == 1
 	bg.set_shader_parameter("rich", Game.opt.fx)
-	get_viewport().msaa_2d = Viewport.MSAA_4X if Game.opt.fx == 1 else Viewport.MSAA_DISABLED
+	bg.set_shader_parameter("calme", 1.0 - Game.opt.fx)
+	pm.set_shader_parameter("droite", float(Game.opt.track))
+	# la piste de lecture lisse déjà ses bords elle-même
+	get_viewport().msaa_2d = Viewport.MSAA_4X if Game.opt.fx == 1 else (Viewport.MSAA_DISABLED if Game.opt.track == 1 else Viewport.MSAA_2X)
+
+## Effets légers : plus rien ne bouge vite ni ne clignote derrière les notes.
+func light() -> bool:
+	return Game.opt.fx == 0
+
+## Place de l'astre à l'écran.
+func star() -> Vector2:
+	return Vector2(cx * 1920.0, 380.0)
 
 func _dropped(files: PackedStringArray) -> void:
 	if screen and screen.has_method("import_files") and not busy:
@@ -197,7 +201,7 @@ func big_drop() -> void:
 	zoom = 1.0 * force()
 	aberr = 1.3 * force()
 	flash = 0.09 if Game.opt.motion == 1 else 0.015
-	wave(Vector2(0.5, 0.352), 1.5)
+	wave(Vector2(cx, 0.352), 1.5)
 
 func _key(i: int, s: float) -> String:
 	return "%s|%.4f" % [Game.songs[i].id, s]
@@ -422,18 +426,11 @@ func show_menu() -> void:
 		intensity_to = 0.45
 		return _new("res://scripts/menu.gd"))
 
-func start_song(i: int, d: int, r := {}, day := -1, mods := []) -> void:
+func start_song(i: int, d: int, r := {}) -> void:
 	if busy:
 		return
 	if r.is_empty():
 		release_held()
-	defi = day
-	if day >= 0:      # défi du jour : mêmes conditions pour tout le monde
-		Game.held = {"rate": Game.opt.rate, "mods": Game.opt.mods, "auto": Game.opt.auto}
-		Game.opt.rate = 100
-		Game.opt.mods = mods.duplicate()
-		Game.opt.auto = false
-		Game.practice = 0
 	Game.last_song = i
 	Game.last_diff = d
 	Game.save()
@@ -482,13 +479,6 @@ func release_held() -> void:
 	if not Game.held.is_empty():
 		Game.opt.merge(Game.held, true)
 		Game.held = {}
-
-## Refait la même partie, défi compris.
-func again(i: int, d: int) -> void:
-	if defi >= 0:
-		start_song(i, d, {}, defi, Game.opt.mods)
-	else:
-		start_song(i, d)
 
 func show_online(st: Dictionary) -> void:
 	if busy:
@@ -609,9 +599,10 @@ func _process(dt: float) -> void:
 	glitch = maxf(0.0, glitch * exp(-dt * 7.0) - dt * 0.05)
 	flash *= exp(-dt * 6.0)
 	montee = lerpf(montee, montee_to, 1.0 - exp(-dt * (6.0 if montee_to > montee else 22.0)))
-	bg.set_shader_parameter("montee", montee * force())
+	bg.set_shader_parameter("montee", 0.0 if light() else montee * force())
 	heat = lerpf(heat, heat_to, 1.0 - exp(-dt * 3.0))
-	travel += dt * (0.35 + 1.5 * intensity * intensity + hit * 1.1 * intensity + drop * 4.0) * (0.6 + 0.4 * force())
+	var soft := 0.22 if light() else 1.0
+	travel += dt * soft * (0.35 + 1.5 * intensity * intensity + hit * 1.1 * intensity + drop * 4.0) * (0.6 + 0.4 * force())
 	muffle = move_toward(muffle, muffle_to, dt * (12.0 if muffle_to > muffle else 7.0))
 	AudioServer.set_bus_effect_enabled(1, 1, muffle > 0.01)
 	lowpass.cutoff_hz = 18000.0 * pow(650.0 / 18000.0, muffle)
@@ -631,11 +622,11 @@ func _process(dt: float) -> void:
 		pm.set_shader_parameter("flash_k", flash)
 		pm.set_shader_parameter("foyer", Vector2(cx, 0.352))
 	bg.set_shader_parameter("spec", spec)
-	for q in [["ca", ca], ["cb", cb], ["scene_a", scene_a], ["scene_b", scene_b], ["scene_mix", scene_mix], ["drop", drop], ["heat", heat], ["travel", travel]]:
+	for q in [["ca", ca], ["cb", cb], ["scene_a", scene_a], ["scene_b", scene_b], ["scene_mix", scene_mix], ["drop", drop * soft], ["heat", heat * soft], ["travel", travel]]:
 		bg.set_shader_parameter(q[0], q[1])
 	bg.set_shader_parameter("phase", phase)
-	bg.set_shader_parameter("beat", hit)
-	bg.set_shader_parameter("intensity", intensity)
+	bg.set_shader_parameter("beat", hit * soft)
+	bg.set_shader_parameter("intensity", intensity * (0.6 if light() else 1.0))
 	bg.set_shader_parameter("crown", crown)
 	bg.set_shader_parameter("cx", cx)
 	bg.set_shader_parameter("clock", clock)

@@ -208,7 +208,7 @@ func _ring(raw: float) -> void:
 			hit = true
 			i += 1
 		if hit:
-			main.play_hit(0)
+			main.play_sfx("hit_0")
 	last_raw = raw
 	var u := floorf(n.u_of(raw))
 	if u != last_u:
@@ -369,7 +369,7 @@ func _release(p: Vector2) -> void:
 			if n.add(d.side, d.lane, d.t, d.dur):
 				sel = {[d.side, d.lane, d.t]: true} if d.dur > 0.0 else {}
 				if not playing:
-					main.play_hit(0)
+					main.play_sfx("hit_0")
 		"size":
 			n.resize(d.side, d.f, d.dur)
 		"move":
@@ -422,7 +422,7 @@ func _rec_key(k: int, down: bool, t: float) -> void:
 	if l >= 0 and l < 4:
 		if down and not rec.down.has(l) and t >= rec.from - 0.5 / st.div * 0.5:
 			rec.down[l] = [n.snap(t, st.div), t, side]
-			main.play_hit(0)
+			main.play_sfx("hit_0")
 		elif not down and rec.down.has(l):
 			var q: Array = rec.down[l]
 			rec.down.erase(l)
@@ -733,7 +733,9 @@ func rows() -> Array:
 					m = i
 			o.append({"l": Game.t("Ambiance"), "v": Game.t(MOODS[m][1]), "ch": func(d): n.set_section(sk, "intensity", MOODS[posmod(m + d, 3)][0]), "hint": "Change le décor et la force des effets"})
 			var mo := int(q.get("monde", -1))
-			o.append({"l": Game.t("Décor"), "v": Game.t(PLAY.MONDES[mo]) if mo >= 0 and mo < PLAY.MONDES.size() else Game.t("Choisi par le jeu"), "ch": func(d): n.set_section(sk, "monde", posmod(mo + 1 + d, PLAY.MONDES.size() + 1) - 1), "hint": "Le monde traversé pendant cette partie"})
+			o.append({"l": Game.t("Décor"), "v": Game.t(PLAY.MONDES[mo]) if PLAY.MONDES.has(mo) else Game.t("Choisi par le jeu"), "ch": func(d):
+				var k: Array = [-1] + PLAY.MONDES.keys()
+				n.set_section(sk, "monde", k[posmod(maxi(0, k.find(mo)) + d, k.size())]), "hint": "Le monde traversé pendant cette partie"})
 			o.append({"l": Game.t("Nom affiché en jeu"), "v": Game.t(q.name) if q.name != "" else "—", "txt": Game.t(q.name), "done": func(s): n.set_section(sk, "name", s.left(40))})
 			o.append({"l": Game.t("Début"), "v": clock(q.t), "ch": func(d): n.set_section(sk, "t", n.shift(q.t, float(d) / st.div))})
 			o.append({"l": Game.t("Section"), "v": Game.t("%d sur %d") % [sk + 1, n.e.sections.size()], "ch": func(d):

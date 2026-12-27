@@ -88,10 +88,6 @@ r = await post('/v1/scores', { carte: 'i:' + 'c'.repeat(32), comptes: [90, 10, 0
 r = await api('GET', '/v1/scores?carte=' + encodeURIComponent('o:' + ck), { j: bob.jeton }); ok(r.d.mien && r.d.scores.some((x) => x.pseudo === 'Bob' + S), 'tableau', r.d);
 r = await api('GET', `/v1/rejeu?joueur=${bob.joueur.id}&carte=${encodeURIComponent('o:' + ck)}`); ok(r.s === 200 && r.d.donnees.length > 100, 'rejeu');
 r = await api('GET', '/v1/classement'); const li = r.d.joueurs.map((x) => x.points); ok(li.every((x, i) => i === 0 || li[i - 1] >= x), 'classement trié');
-r = await api('GET', '/v1/defi'); ok(r.d.defi.carte in ORIGINAUX, 'défi', r.d);
-const df = r.d.defi, dc = ORIGINAUX[df.carte];
-r = await post('/v1/scores', { ...jeu(), carte: 'o:' + df.carte, empreinte: dc.empreinte, comptes: [dc.notes, 0, 0, 0], combo: dc.notes, score: dc.notes * 400, mods: df.mods, defi: df.jour }, dan.jeton); ok(r.d.defi === true, 'jouer le défi', r.d);
-ok((await api('GET', '/v1/defi')).d.scores.some((x) => x.pseudo === 'Dan' + S), 'tableau du défi');
 // amis et profils
 ok((await post('/v1/ami', { id: bob.joueur.id, oui: true }, cyd.jeton)).d.ami && (await post('/v1/ami', { id: cyd.joueur.id, oui: true }, cyd.jeton)).s === 404, 'amis');
 r = await api('GET', '/v1/classement?amis=1', { j: cyd.jeton }); ok(r.d.joueurs.length === 2, 'classement des amis', r.d);

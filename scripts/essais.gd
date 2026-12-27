@@ -829,7 +829,9 @@ func shots() -> void:
 		return
 	if a.size() > 3 and a[3] == "lecture":
 		Game.opt.track = 1
-		Game.opt.rate = 150
+		Game.opt.fx = 0
+		Game.opt.motion = 0
+		main.apply_fx()
 	if i >= 3:
 		await shots_import(i)
 		return

@@ -26,7 +26,7 @@ if (!adresse) throw new Error('adresse introuvable dans : ' + s);
 // une adresse neuve met parfois une minute à répondre
 let bon = false;
 for (let i = 0; i < 30 && !bon; i++) {
-  try { bon = (await fetch(adresse + '/v1/maps')).ok && (await fetch(adresse + '/v1/defi')).ok; } catch { /* pas encore prêt */ }
+  try { bon = (await fetch(adresse + '/v1/maps')).ok; } catch { /* pas encore prêt */ }
   if (!bon) await new Promise((r) => setTimeout(r, 3000));
 }
 if (!bon) throw new Error('en ligne, mais ne répond pas : ' + adresse);
