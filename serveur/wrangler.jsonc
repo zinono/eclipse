@@ -4,7 +4,7 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": false },
-  "d1_databases": [{ "binding": "DB", "database_name": "eclipse", "database_id": "local", "migrations_dir": "migrations" }],
-  "kv_namespaces": [{ "binding": "FICHIERS", "id": "local" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "eclipse", "database_id": "6b062188-33f1-4f97-9fc8-089cafabc859", "migrations_dir": "migrations" }],
+  "kv_namespaces": [{ "binding": "FICHIERS", "id": "838f72b593d64297a6528534de703f16" }],
   "vars": { "JEU": "https://github.com/zinono/eclipse" }
 }

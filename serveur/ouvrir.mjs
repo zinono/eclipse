@@ -1,7 +1,7 @@
 // Met le serveur en ligne : node ouvrir.mjs (après `npx wrangler login`). Peut être relancé sans risque.
 import { execSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-process.chdir(new URL('.', import.meta.url));
+process.chdir(import.meta.dirname);
 const env = { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_HIDE_BANNER: 'true', CI: '1' };
 const w = (c) => execSync('npx wrangler ' + c, { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 const json = (c) => { const s = w(c); return JSON.parse(s.slice(s.search(/[[{]/))); };
