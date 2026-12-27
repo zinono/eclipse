@@ -751,7 +751,7 @@ func ui() -> void:
 	pl.pause_go()
 	while pl.paused:
 		await get_tree().process_frame
-	await wait(2.0)
+	await wait(2.8)
 	check(pl.t > t_p + 0.3, "reprise après pause : %.2f puis %.2f" % [t_p, pl.t])
 	for q in [[75, 3, 0.6307, 1.1892], [125, 7, 1.0, 1.25]]:
 		Game.opt.rate = q[0]

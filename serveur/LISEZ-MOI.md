@@ -15,4 +15,8 @@ Chaque bouton apparaît dans le jeu dès que ses deux clés existent :
 ## Modérateur
 `npx wrangler d1 execute eclipse --remote --command "UPDATE joueurs SET admin = 1 WHERE pseudo = 'TonPseudo'"`
 
+## Scores vérifiés
+Chaque score arrive avec sa partie : `src/jeu.js` la rejoue avec les règles de `scripts/play.gd` et refuse ce qui ne colle pas. **Une règle changée dans l'un doit l'être dans l'autre**, puis `node essais/essais.mjs`. Les étoiles des maps sont calculées ici, jamais crues sur parole.
+`node essais/effet.mjs <dossier>` montre ce qu'un changement de barème ferait aux vrais joueurs, sans rien écrire.
+
 Quand un morceau d'origine change : `godot --path .. -- --originaux`, puis `npx wrangler deploy`.
