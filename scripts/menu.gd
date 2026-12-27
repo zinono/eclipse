@@ -1,8 +1,8 @@
 extends "res://scripts/eclipse.gd"
-## Choix du morceau et de la difficulté, réglages, import.
+## Accueil, choix du morceau et de la difficulté, réglages, import, création.
 var sel := 0
 var diff := 1
-var panel := 0            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage, 6 création, 7 niveau reçu déjà présent
+var panel := 8            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage, 6 création, 7 niveau reçu déjà présent, 8 accueil
 var editing := false       # le niveau importé s'ouvre aussitôt dans l'éditeur
 const PRO := preload("res://scripts/progres.gd")
 const BLASON := preload("res://scripts/blason.gd")
@@ -31,7 +31,15 @@ var status := ""
 var status_t := 0.0
 var kill_t := -9.0
 var real := 0.0
-const ROWS := ["Vitesse des notes", "Piste", "Décalage général", "Calibrer le décalage", "Volume musique", "Volume des effets", "Touches", "Effets visuels", "Mouvements et éclairs", "Langue / Language"]
+const ROWS := ["Vitesse des notes", "Piste", "Touches", "Décalage général", "Calibrer le décalage", "Volume musique", "Volume des effets", "Effets visuels", "Mouvements et éclairs", "Affichage", "Langue / Language"]
+const GROUPS := {0: "Jeu", 5: "Son", 7: "Image", 10: "Langue"}      # première ligne de chaque groupe
+const HELP := ["Plus c’est rapide, plus les notes sont espacées et faciles à lire. F3 et F4 la changent en pleine partie.", "Lecture : de face, sobre et nette. Spectacle : en perspective, avec le décor.", "Les quatre voies, la bifurcation et la couronne.", "Si tu tapes juste mais que le jeu dit tôt ou tard, règle-le ici.", "Tape au rythme de vingt clics : le jeu trouve ton décalage tout seul.", "La musique, au menu et en jeu.", "Les sons du menu, des erreurs et des changements de côté.", "Légers : fond calme et meilleure fluidité. Complets : lueurs, rayons et particules.", "Doux : presque pas de secousses ni d’éclairs, conseillé si tu y es sensible.", "F11 marche partout dans le jeu.", "Tout le jeu change aussitôt."]
+const SLIDE := {0: ["speed", 1, 12, 1], 3: ["offset", -200, 200, 5], 5: ["music", 0, 10, 1], 6: ["hits", 0, 10, 1]}
+const PICK := {1: ["track", "Spectacle", "Lecture"], 7: ["fx", "Légers", "Complets"], 8: ["motion", "Doux", "Forts"], 9: ["full", "Fenêtre", "Plein écran"], 10: ["lang", "Français", "English"]}
+const HOME := [["Jouer", "Choisis un morceau et une difficulté", ""], ["Communauté", "Maps des joueurs, classements, amis", "O"], ["Créer", "Fais ton propre niveau", "N"], ["Importer", "Cartes osu!, Quaver, StepMania ou musique", "I"], ["Réglages", "Vitesse, touches, son, image, langue", "Tab"], ["Quitter", "", "Échap"]]
+const LOTS := ["Tous", "Du jeu", "Importés", "Niveaux"]
+var lot := 0              # famille de morceaux affichée
+var quit_t := -9.0
 const LINKS := [["Choisir des fichiers sur mon PC", ""], ["Cartes osu!mania 4K", "https://osu.ppy.sh/beatmapsets?m=3&q=keys%3D4"], ["Cartes Quaver", "https://quavergame.com/mapsets"], ["Packs Etterna / StepMania", "https://etternaonline.com/packs"], ["Musiques Newgrounds", "https://www.newgrounds.com/audio"]]
 
 func _ready() -> void:
@@ -43,6 +51,8 @@ func _ready() -> void:
 	if main.last_menu >= 0:
 		sel = main.last_menu
 		main.last_menu = -1
+		main.menu_at = 0
+	panel = main.menu_at
 	diff = Game.last_diff
 	_reset()
 	Importer.progress.connect(func(s): _status(s))
@@ -69,6 +79,8 @@ func _filter() -> void:
 	var words := _plain(query).split(" ", false)
 	for i in Game.songs.size():
 		var s: Dictionary = Game.songs[i]
+		if lot > 0 and lot != {"original": 1, "perso": 3}.get(s.kind, 2):
+			continue
 		var hay := _plain(s.title + " " + s.get("artist", "") + " " + s.get("mapper", "") + " " + s.genre)
 		if Array(words).all(func(w): return hay.contains(w)):
 			view.append(i)
@@ -120,8 +132,10 @@ func _imported(ids: Array, errors: Array) -> void:
 		sel = Game.index_of(ids[0])
 		diff = mini(1, Game.songs[sel].order.size() - 1)
 		query = ""
+		lot = 0
 		if panel == 2:
 			panel = 0
+			main.menu_at = 0
 		main.play_sfx("select")
 	for e in errors.slice(0, 2):
 		s += ("    " if s != "" else "") + e
@@ -134,7 +148,7 @@ func _imported(ids: Array, errors: Array) -> void:
 		main.preview(sel)
 	if not Importer.waiting.is_empty():
 		_open(7)
-	elif editing and not ids.is_empty() and panel in [0, 6]:
+	elif editing and not ids.is_empty() and panel in [0, 6, 8]:
 		_edit(ids[0])
 	editing = false
 
@@ -142,6 +156,7 @@ func _imported(ids: Array, errors: Array) -> void:
 func _edit(id: String) -> void:
 	if id != "" and not main.busy and not Importer.busy:
 		if main.edit_level(id):
+			main.menu_at = 0
 			leaving = true
 			main.play_sfx("select")
 		else:
@@ -163,6 +178,7 @@ func _copy(empty: bool) -> void:
 	Game.load_library()
 	sel = Game.index_of(id)
 	query = ""
+	lot = 0
 	_reset()
 	_edit(id)
 
@@ -178,15 +194,14 @@ func board() -> void:
 func rows_of() -> Array:
 	if panel == 7:
 		return [[Game.t("Remplacer par la version reçue"), _accept], [Game.t("Garder la mienne"), _open.bind(0)]]
-	var s := Game.fit(Game.bold, Game.songs[sel].title, 44, 420)
 	var o := []
 	if Game.songs[sel].kind == "perso" and Game.songs[sel].get("recu", "") == "":
-		o.append([Game.t("Modifier « %s »") % s, edit])
-		o.append([Game.t("Publier « %s » en ligne") % s, online.bind({"tab": "maps", "publier": Game.songs[sel].id})])
-	o.append([Game.t("Copier « %s » et la modifier") % s, _copy.bind(false)])
-	o.append([Game.t("Carte vide sur cette musique"), _copy.bind(true)])
-	o.append([Game.t("Nouvelle musique, notes automatiques"), _pick])
-	o.append([Game.t("Nouvelle musique, carte vide"), _pick])
+		o.append([Game.t("Modifier ce niveau"), edit, Game.t("Reprends là où tu t’es arrêté")])
+		o.append([Game.t("Le publier en ligne"), online.bind({"tab": "maps", "publier": Game.songs[sel].id}), Game.t("Pour que tout le monde y joue")])
+	o.append([Game.t("Copier et modifier"), _copy.bind(false), Game.t("Garde les notes, l’original ne bouge pas")])
+	o.append([Game.t("Carte vide"), _copy.bind(true), Game.t("La même musique, sans aucune note")])
+	o.append([Game.t("Notes automatiques"), _pick, Game.t("Le jeu écoute et place les notes, tu retouches")])
+	o.append([Game.t("Carte vide"), _pick, Game.t("Tu poses tout toi-même")])
 	return o
 
 func _pick() -> void:
@@ -200,22 +215,45 @@ func _accept() -> void:
 	if not ids.is_empty():
 		sel = Game.index_of(ids[0])
 		query = ""
+		lot = 0
 		_reset()
 		main.preview_id = -1
 		main.preview(sel)
 		_status(Game.t("Niveau mis à jour"))
 
 func _draw_list() -> void:
-	tx(Game.bold, 90, 150, Game.t("Créer un niveau") if panel == 6 else Game.t("Niveau déjà présent"), 84, INK)
-	if panel == 7:
-		tx(mid, 92, 200, Game.t("« %s » : une version plus récente vient d’arriver") % Importer.waiting[0].niveau.e.title, 28, INK)
 	var o := rows_of()
-	for i in o.size():
-		both(Game.bold if i == row else Game.light, Vector2(960, row_y(i) + 60), o[i][0], 46 if i == row else 38)
-		hot.append({"r": Rect2(260, row_y(i) - 2, 1400, 90), "f": func(): row = i; o[i][1].call(), "row": i})
-	if panel == 6:
-		both(Game.light, Vector2(960, 910), Game.t("Tu peux aussi glisser une musique ici"), 28)
-	_foot([[Game.t("Flèches choisir"), Callable()]], [[Game.t("Entrée valider"), Callable()], [Game.t("Échap retour"), _open.bind(0)]])
+	if panel == 7:
+		tx(Game.bold, 90, 150, Game.t("Niveau déjà présent"), 84, INK)
+		tx(mid, 92, 200, Game.t("« %s » : une version plus récente vient d’arriver") % Importer.waiting[0].niveau.e.title, 28, INK)
+		for i in o.size():
+			both(Game.bold if i == row else Game.light, Vector2(960, row_y(i) + 60), o[i][0], 46 if i == row else 38)
+			hot.append({"r": Rect2(260, row_y(i) - 2, 1400, 90), "f": func(): row = i; o[i][1].call(), "row": i})
+	else:
+		# au jour, partir du morceau choisi ; à la nuit, d'une nouvelle musique
+		tx(Game.bold, 90, 150, Game.t("Créer un niveau"), 84, INK)
+		var cut := o.size() - 2
+		tx(mid, 90, 300, Game.t("À partir de ce morceau"), 28, soft())
+		tx(Game.bold, 90, 350, Game.fit(Game.bold, Game.songs[sel].title, 44, 700), 44, INK)
+		for i in o.size():
+			var night := i >= cut
+			_side(night)
+			if i == cut:
+				tx(Game.light, 1130, 300, Game.t("À partir d’un fichier audio"), 28, fade(CHALK, 0.8))
+				tx(Game.bold, 1130, 350, Game.t("Nouvelle musique"), 44, CHALK)
+			var x := 1130.0 if night else 90.0
+			var y := 460.0 + (i - cut if night else i) * 112.0
+			var c := CHALK if night else INK
+			var on := i == row
+			var r := Rect2(x - 24, y - 52, 700, 100)
+			pill(r, fade(c, 0.16 if on else 0.06), c if on else Color.TRANSPARENT, 3 if on else 0, 30)
+			tx(Game.bold, x + 8, y - 6, o[i][0], 36, c)
+			tx(Game.light if night else mid, x + 8, y + 28, o[i][2], 24, fade(c, 0.85))
+			hot.append({"r": r, "f": func(): row = i; o[i][1].call(), "row": i})
+		tx(Game.light, 1130, 720, Game.t("Tu peux aussi glisser une musique ici"), 26, fade(CHALK, 0.8))
+		_side(false)
+		tx(mid, 90, 460.0 + cut * 112.0 + 10.0, Game.t("Pour un autre morceau : Jouer, puis E"), 24, soft())
+	_foot([[Game.t("Échap retour"), _open.bind(main.menu_at)]], [[Game.t("Entrée valider"), func(): o[row][1].call()]])
 
 func _process(dt: float) -> void:
 	real += dt
@@ -269,10 +307,41 @@ func _search() -> void:
 	main.play_sfx("move")
 
 func _sort() -> void:
-	Game.opt.sort = (Game.opt.sort + 1) % Game.SORTS.size()
+	set_sort((Game.opt.sort + 1) % Game.SORTS.size())
+
+func set_sort(k: int) -> void:
+	Game.opt.sort = k
 	Game.save()
 	_filter()
 	main.play_sfx("move")
+
+func set_lot(k: int) -> void:
+	lot = posmod(k, LOTS.size())
+	_filter()
+	main.play_sfx("move")
+
+func luck() -> void:
+	var a := view.filter(func(i): return i != sel)
+	if not a.is_empty():
+		choose(a.pick_random())
+
+func home_go(i: int) -> void:
+	row = i
+	match i:
+		0: _open(0)
+		1: online({"tab": "maps"})
+		2: _open(6)
+		3: _open(2)
+		4: _open(1)
+		5: _quit()
+
+func _quit() -> void:
+	if real - quit_t < 3.0:
+		get_tree().quit()
+	row = 5
+	quit_t = real
+	main.play_sfx("move")
+	_status(Game.t("Appuie encore pour quitter"))
 
 ## Le jeu rouvre sur le dernier morceau choisi.
 func _exit_tree() -> void:
@@ -305,36 +374,48 @@ func open_link(i: int) -> void:
 		func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): import_files(paths))
 
 func change(r: int, d: int) -> void:
-	var o: Dictionary = Game.opt
-	match r:
-		0: o.speed = clampi(o.speed + d, 1, 12)
-		1: o.track = 1 - o.track
-		2: o.offset = clampi(o.offset + d * 5, -200, 200)
-		3: _open(5)
-		4: o.music = clampi(o.music + d, 0, 10)
-		5: o.hits = clampi(o.hits + d, 0, 10)
-		6: _open(4)
-		7: o.fx = 1 - o.fx
-		8: o.motion = 1 - o.motion
-		9: o.lang = 1 - o.lang
+	if r == 2 or r == 4:
+		_open(4 if r == 2 else 5)
+		return
+	if SLIDE.has(r):
+		var q: Array = SLIDE[r]
+		Game.opt[q[0]] = clampi(Game.opt[q[0]] + d * q[3], q[1], q[2])
+	else:
+		if d != 0:
+			Game.opt[PICK[r][0]] = 1 - Game.opt[PICK[r][0]]
+	if r == 9:
+		get_window().mode = Window.MODE_FULLSCREEN if Game.opt.full == 1 else Window.MODE_WINDOWED
 	main.apply_volumes()
 	main.apply_fx()
 	main.play_sfx("move")
 	Game.save()
 
+## Clic sur une réglette : la valeur va sous la souris.
+func slide(r: int) -> void:
+	row = r
+	var q: Array = SLIDE[r]
+	var v := lerpf(q[1], q[2], clampf((get_local_mouse_position().x - 1040.0) / 300.0, 0.0, 1.0))
+	change(r, roundi((v - Game.opt[q[0]]) / q[3]))
+
 func value(r: int) -> String:
-	var o: Dictionary = Game.opt
-	return [str(o.speed), Game.t("Lecture") if o.track == 1 else Game.t("Spectacle"), "%+d ms" % o.offset, Game.t("Lancer"), str(o.music), str(o.hits),
-		"%s %s %s %s" % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], Game.t("Complets") if o.fx == 1 else Game.t("Légers"), Game.t("Forts") if o.motion == 1 else Game.t("Doux"), "English" if o.lang == 1 else "Français"][r]
+	if r == 2:
+		return "%s %s %s %s" % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)]
+	if r == 4:
+		return Game.t("Lancer")
+	return "%+d ms" % Game.opt.offset if r == 3 else str(Game.opt[SLIDE[r][0]])
 
 func _open(p: int) -> void:
 	if panel == 5 and p != 5:
 		main.preview_id = -1
 		main.preview(sel)
+	var from := panel
 	panel = p
+	if p == 0 or p == 8:
+		main.menu_at = p
 	panel_t = 0.0
 	hot.clear()     # les zones de l'ancien panneau ne valent plus
-	row = 0
+	row = {0: 0, 6: 2, 2: 3, 1: 4}.get(from, 0) if p == 8 else {4: 2, 5: 4}.get(from, 0) if p == 1 else 0
+	typing = false
 	waiting = -1
 	main.play_sfx("move")
 	if p == 5:
@@ -375,7 +456,7 @@ func _tap() -> void:
 		Game.opt.offset = clampi(ms, -200, 200)
 		Game.save()
 		_open(1)
-		row = 2
+		row = 3
 		_status(Game.t("Décalage réglé à %+d ms") % ms)
 
 ## Médiane des frappes, sans les quatre premières (le temps de prendre le rythme).
@@ -480,54 +561,67 @@ func _input(e: InputEvent) -> void:
 		return
 	match e.keycode:
 		KEY_M:
-			if not e.echo:
+			if panel in [0, 3] and not e.echo:
 				_open(0 if panel == 3 else 3)
 		KEY_U:
-			if panel == 0 and not e.echo and Maj.state not in ["", "charge"]:
+			if panel in [0, 8] and not e.echo and Maj.state not in ["", "charge"]:
 				Maj.act()
 		KEY_E:
 			if panel == 0 and not e.echo:
 				edit()
 		KEY_O:
-			if panel == 0 and not e.echo:
+			if panel in [0, 8] and not e.echo:
 				online({"tab": "maps"})
 		KEY_C:
-			if panel == 0 and not e.echo:
-				board()
+			if not e.echo:
+				if panel == 0:
+					board()
+				elif panel == 8:
+					go()
 		KEY_N:
-			if panel in [0, 6] and not e.echo:
-				_open(6 if panel == 0 else 0)
+			if panel in [0, 6, 8] and not e.echo:
+				_open(main.menu_at if panel == 6 else 6)
 		KEY_L:
-			if panel == 0 and not e.echo:
+			if panel in [0, 8] and not e.echo:
 				change(ROWS.size() - 1, 1)
 		KEY_P:
 			if panel == 3 and not e.echo:
 				toggle_pitch()
 		KEY_F:
+			if panel == 8:
+				_open(0)
 			if panel == 0:
 				_search()
 		KEY_T:
 			if panel == 0 and not e.echo:
 				_sort()
+		KEY_G:
+			if panel == 0 and not e.echo:
+				set_lot(lot + 1)
+		KEY_R:
+			if panel == 0 and not e.echo:
+				luck()
 		KEY_TAB:
 			if not e.echo:
-				_open(0 if panel == 1 else 1)
+				_open(main.menu_at if panel == 1 else 1)
 		KEY_I:
 			if not e.echo:
-				_open(0 if panel == 2 else 2)
+				_open(main.menu_at if panel == 2 else 2)
 		KEY_DELETE:
 			if panel == 0 and not e.echo and not Importer.busy:
 				remove()
 		KEY_ESCAPE:
 			if panel in [4, 5]:
 				_open(1)
-			elif panel > 0:
-				_open(0)
-			elif query != "":
+			elif panel == 0 and query != "":
 				query = ""
 				_filter()
+			elif panel == 0:
+				_open(8)
+			elif panel < 8:
+				_open(0 if panel in [3, 7] else main.menu_at)
 			elif not e.echo:
-				get_tree().quit()
+				_quit()
 		KEY_UP, KEY_DOWN:
 			var d := 1 if e.keycode == KEY_DOWN else -1
 			if panel > 0:
@@ -535,7 +629,7 @@ func _input(e: InputEvent) -> void:
 					var ord := SUN + MID + MOON
 					row = ord[posmod(ord.find(row) + d, ord.size())]
 				else:
-					row = posmod(row + d, [1, ROWS.size(), LINKS.size(), 1, 6, 1, rows_of().size() if panel == 6 else 1, 2][panel])
+					row = posmod(row + d, [1, ROWS.size(), LINKS.size(), 1, 6, 1, rows_of().size() if panel == 6 else 1, 2, HOME.size()][panel])
 				main.play_sfx("move")
 			else:
 				step(d)
@@ -550,14 +644,17 @@ func _input(e: InputEvent) -> void:
 					_cross(d)
 			elif panel == 0:
 				set_diff(diff + d)
+			elif panel == 8:
+				step(d)
+			elif panel == 6:
+				var cut := rows_of().size() - 2
+				row = cut + mini(row, 1) if d > 0 and row < cut else (row - cut if d < 0 and row >= cut else row)
+				main.play_sfx("move")
 		KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 			if e.echo:
 				return
 			if panel == 1:
-				if row == 3 or row == 6:
-					change(row, 1)
-				else:
-					_open(0)
+				change(row, 1 if not SLIDE.has(row) else 0)
 			elif panel == 3:
 				if row == 0:
 					Game.opt.rate = 100
@@ -568,6 +665,8 @@ func _input(e: InputEvent) -> void:
 					change_mod(row, 1)
 			elif panel == 4:
 				waiting = row
+			elif panel == 8:
+				home_go(row)
 			elif panel >= 6:
 				rows_of()[row][1].call()
 			elif panel == 2:
@@ -575,8 +674,8 @@ func _input(e: InputEvent) -> void:
 			else:
 				go()
 		KEY_F11:
-			var w := get_window()
-			w.mode = Window.MODE_WINDOWED if w.mode == Window.MODE_FULLSCREEN else Window.MODE_FULLSCREEN
+			Game.opt.full = 0 if get_window().mode == Window.MODE_FULLSCREEN else 1
+			change(9, 0)
 
 ## Passe d'un côté à l'autre de la frontière.
 func _cross(d: int) -> void:
@@ -592,7 +691,9 @@ func _cross(d: int) -> void:
 
 # ------------------------------------------------ mise en scène
 func row_y(i: int) -> float:
-	return 262.0 + i * 64.0 if panel == 1 else 330.0 + i * 96.0
+	if panel == 1:
+		return 246.0 + i * 57.0 + GROUPS.keys().filter(func(k): return k > 0 and k <= i).size() * 24.0
+	return 330.0 + i * 96.0
 
 ## Place de l'astre, sa taille et sa phase selon l'écran.
 func _stage(dt: float) -> void:
@@ -600,7 +701,7 @@ func _stage(dt: float) -> void:
 	panel_t += dt
 	wave = minf(1.0, wave + dt * 1.5)
 	var p := Vector2(960, 400)
-	var r := 220.0
+	var r := 200.0
 	var k := 0.0
 	var n: int = Game.songs[sel].order.size()
 	k = lerpf(-0.6, 0.78, float(diff) / (n - 1)) if n > 1 else clampf(Game.songs[sel].stats[Game.songs[sel].order[0]].star / 6.0, 0.0, 1.0) * 1.4 - 0.6
@@ -622,6 +723,9 @@ func _stage(dt: float) -> void:
 			p = Vector2(960, 200)
 			r = 60.0
 			k = 0.0
+		8:
+			p = Vector2(960, 430)
+			r = 210.0
 		5:
 			p = Vector2(960, 300)
 			r = 130.0
@@ -658,6 +762,7 @@ func _draw() -> void:
 		4: _draw_keys()
 		5: _draw_calib()
 		6, 7: _draw_list()
+		8: _draw_home()
 	draw_set_transform(Vector2.ZERO)
 	if leaving and main.loading:
 		both(Game.bold, Vector2(960, 976), Game.t("Préparation du son  %d %%") % int(100 * (main.job_run.progress if main.job_run else 0.0)), 28)
@@ -667,62 +772,163 @@ func _draw() -> void:
 	elif status != "" and (real - status_t < 7.0 or Importer.busy):
 		both(Game.bold, Vector2(960, 976), Game.fit(Game.bold, status + ("…" if Importer.busy else ""), 28, 1500), 28)
 
-func _draw_songs() -> void:
-	tx(Game.bold, 90, 122, "ÉCLIPSE", 64, INK)
-	tx(mid, 352, 122, Maj.version, 26, soft())
-	tx(mid, 450, 122, "L Français" if Game.opt.lang == 1 else "L English", 26, INK)
-	hot.append({"r": Rect2(436, 88, 160, 44), "f": change.bind(10, 1)})
+## Annonce de mise à jour, puis langue.
+func _draw_news(x: float, y: float) -> void:
 	if Maj.state != "":
-		tx(Game.bold, 90, 160, Maj.text(), 26, INK)
-		if Maj.state != "charge":
-			hot.append({"r": Rect2(80, 132, 480, 42), "f": Maj.act})
-	# liste : la sélection reste au centre d'une fenêtre de sept lignes
+		var s := Maj.text()
+		chip(x, y, s, true, Maj.act if Maj.state != "charge" else func(): pass, false, 26)
+
+## Accueil : les grandes destinations au jour, le joueur et le morceau en écoute à la nuit.
+func _draw_home() -> void:
+	tx(Game.bold, 86, 160, "ÉCLIPSE", 104, INK)
+	tx(mid, 90, 204, Game.t("Version %s") % Maj.version, 24, soft())
+	_draw_news(230, 204)
+	for i in HOME.size():
+		var y := 320.0 + i * 104.0
+		var on := i == row
+		var r := Rect2(66, y - 58, 560, 96)
+		if on:
+			pill(r, INK)
+		var c := day() if on else INK
+		var nm := Game.t(HOME[i][0])
+		var z := 50 if i < 5 else 38
+		var ty := y - 6.0 if i < 5 else y + 4.0
+		tx(Game.bold, 104, ty, nm, z, c)
+		if HOME[i][1] != "":
+			tx(mid, 105, y + 24, Game.t(HOME[i][1]), 23, c if on else soft(0.12))
+		var kc := Game.t(HOME[i][2]) if HOME[i][2] != "" else (Game.t("Entrée") if on else "")
+		if kc != "":
+			var w := Game.bold.get_string_size(kc, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 20.0
+			pill(Rect2(592 - w, ty - 32, w, 36), Color.TRANSPARENT, fade(c, 0.5), 2, 10)
+			tx(Game.bold, 602 - w, ty - 7, kc, 22, c)
+		hot.append({"r": r, "f": home_go.bind(i), "row": i})
+	# le morceau en écoute, à cheval sur la frontière
+	var s: Dictionary = Game.songs[sel]
+	var sl := 150.0 * exp(-title_t * 9.0)
+	var size := Game.fit_size(Game.bold, s.title, 84, 50, 620)
+	both(Game.bold, Vector2(960, 850), Game.fit(Game.bold, s.title, size, 620), size, sl)
+	both(Game.light, Vector2(960, 898), Game.fit(Game.light, s.artist if s.get("artist", "") != "" else Game.t(s.genre), 28, 560), 28, sl * 0.6)
+	hot.append({"r": Rect2(pos - Vector2(rad, rad), Vector2(rad, rad) * 2.0), "f": go})
+	_side(true)
+	_draw_who()
+	tx(Game.light, 1340, 268, Game.t("En écoute"), 26, fade(CHALK, 0.8))
+	tx(Game.bold, 1340, 316, Game.fit(Game.bold, s.title, 40, 490), 40, CHALK)
+	var nm := Game.diff_name(sel, diff)
+	tx(Game.light, 1340, 356, Game.fit(Game.light, nm, 28, 360), 28, fade(CHALK, 0.9))
+	tx(Game.bold, 1830, 356, "★ " + ("%.1f" % s.stats[s.order[diff]].star).replace(".", Game.dot()), 30, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
+	var b := Game.best(sel, diff)
+	tx(Game.light, 1340, 398, Game.t("Pas encore de record") if b.is_empty() else Game.t("Record %s, rang %s") % [Game.thousands(int(b.score)), b.rank], 26, fade(CHALK, 0.8))
+	var w := chip(1340, 456, "C  " + Game.t("Jouer ce morceau"), true, go, true, 28)
+	chip(1340 + w + 14, 456, "‹", false, step.bind(-1), true, 28)
+	chip(1340 + w + 72, 456, "›", false, step.bind(1), true, 28)
+	draw_rect(Rect2(1340, 512, 490, 2), fade(CHALK, 0.22))
+	tx(Game.light, 1340, 562, Game.t("En ligne"), 26, fade(CHALK, 0.8))
+	var ways := [["Classement mondial", {"tab": "classement"}], ["Ajouter un ami", {"tab": "classement", "ajout": true}], ["Publier un niveau", {"tab": "maps", "choisir": true}]]
+	if not Reseau.open():
+		tx(Game.light, 1340, 610, Game.t("Bientôt ouvert"), 32, CHALK)
+	else:
+		for i in ways.size():
+			var y := 612.0 + i * 56.0
+			var r := Rect2(1322, y - 38, 530, 54)
+			var over := r.has_point(_mouse())
+			if over:
+				pill(r, fade(CHALK, 0.12))
+			tx(Game.bold if over else Game.light, 1340, y, Game.t(ways[i][0]), 33, ray() if over else CHALK)
+			tx(Game.bold, 1830, y, "›", 33, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
+			hot.append({"r": r, "f": online.bind(ways[i][1])})
+	draw_rect(Rect2(1340, 762, 490, 2), fade(CHALK, 0.22))
+	tx(Game.light, 1340, 818, Game.t("Langue"), 26, fade(CHALK, 0.8))
+	var x := 1830.0
+	for k in [1, 0]:
+		var nl: String = PICK[10][k + 1]
+		x -= Game.bold.get_string_size(nl, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 28.0
+		chip(x, 820, nl, Game.opt.lang == k, func(): if Game.opt.lang != k: change(10, 1), true, 26)
+		x -= 12.0
+	if not (leaving and main.loading):
+		_foot([[Game.t("Flèches choisir, changer de morceau"), Callable()]], [])
+
+func _draw_songs() -> void:
+	tx(Game.bold, 88, 122, Game.t("Morceaux"), 68, INK)
+	_draw_news(420, 118)
+	# recherche, familles et tri : toujours visibles, l'actif est plein
+	var bar := Rect2(76, 146, 550, 50)
+	pill(bar, fade(INK, 0.10 if not typing else 0.04), INK if typing else fade(INK, 0.3), 3 if typing else 2)
+	if typing or query != "":
+		tx(Game.bold, 100, 181, query + ("|" if typing and fmod(real, 1.0) < 0.5 else ""), 27, INK)
+		chip(574, 180, "×", false, func(): query = ""; typing = false; _filter())
+	else:
+		tx(Game.bold, 100, 181, "F", 25, INK)
+		tx(mid, 126, 181, Game.t("Chercher un titre, un artiste"), 25, soft(0.12))
+	hot.append({"r": bar, "f": _search})
+	for q in [[240.0, "G", LOTS, lot, set_lot], [288.0, "T", Game.SORTS, int(Game.opt.sort), set_sort]]:
+		tx(Game.bold, 84, q[0], q[1], 22, INK)
+		var x := 112.0
+		for k in q[2].size():
+			x += chip(x, q[0], Game.t(q[2][k]), k == q[3], q[4].bind(k), false, 21) + 7.0
+	# liste : la sélection reste au centre
+	const H := 66.0
+	const N := 6.0
 	var at := maxi(0, view.find(sel))
-	scroll = lerpf(scroll, clampf(at - 3.0, 0.0, maxf(0.0, view.size() - 7.0)), 0.2)
-	for j in view.size():
-		var y := 272.0 + (j - scroll) * 62.0
-		var vis := smoothstep(205.0, 262.0, y) * (1.0 - smoothstep(650.0, 700.0, y))
+	scroll = lerpf(scroll, clampf(at - 2.5, 0.0, maxf(0.0, view.size() - N)), 0.2)
+	for j in range(maxi(0, int(scroll) - 1), mini(view.size(), int(scroll + N) + 2)):
+		var y := 354.0 + (j - scroll) * H
+		var vis := smoothstep(334.0, 353.0, y) * (1.0 - smoothstep(700.0, 742.0, y))
 		if vis < 0.01:
 			continue
 		var i: int = view[j]
-		var a: float = anim[i]
-		var size := int(lerpf(35, 43, a))
-		tx(Game.bold if i == sel else mid, 90 + 44 * a, y, Game.fit(Game.bold, Game.songs[i].title, size, 480 - 44 * a), size, fade(soft(0.2 * (1.0 - a)), vis))
-		if a > 0.02:
-			draw_circle(Vector2(103, y - 15), 13 * a, fade(INK, vis))
-		hot.append({"r": Rect2(80, y - 44, 540, 58), "f": (go if i == sel else choose.bind(i))})
-	if typing or query != "":
-		tx(Game.bold, 90, 196, Game.t("Recherche : ") + query + ("|" if typing and fmod(real, 1.0) < 0.5 else ""), 30, INK)
+		var s: Dictionary = Game.songs[i]
+		var on := i == sel
+		var r := Rect2(66, y - 36, 570, 62)
+		if anim[i] > 0.02:
+			pill(r, fade(INK, vis * anim[i]))
+		elif r.has_point(_mouse()):
+			pill(r, fade(INK, vis * 0.10))
+		var c := fade(INK.lerp(day(), anim[i]), vis)
+		tx(Game.bold, 96, y - 5, Game.fit(Game.bold, s.title, 30, 400), 30, c)
+		tx(mid, 97, y + 17, Game.fit(mid, s.artist if s.get("artist", "") != "" else Game.t(s.genre), 20, 380), 20, fade(c, 0.85))
+		var lo := 99.0
+		var hi := 0.0
+		var rk := ""
+		for d in s.order.size():
+			lo = minf(lo, s.stats[s.order[d]].star)
+			hi = maxf(hi, s.stats[s.order[d]].star)
+			rk = str(Game.best(i, d).get("rank", rk))
+		var st := "★ %.1f" % hi if hi - lo < 0.05 else "★ %.1f à %.1f" % [lo, hi]
+		tx(mid, 612, y + 17, Game.t(st).replace(" à ", "–").replace(".", Game.dot()), 20, fade(c, 0.85), HORIZONTAL_ALIGNMENT_RIGHT)
+		tx(Game.bold, 612, y - 5, rk, 28, c, HORIZONTAL_ALIGNMENT_RIGHT)
+		hot.append({"r": r, "f": (go if on else choose.bind(i))})
 	if view.is_empty():
-		tx(mid, 90, 272, Game.t("Aucun morceau trouvé"), 35, INK)
-	tx(mid, 90, 726, Game.t("%d morceaux, tri : %s") % [view.size(), Game.t(Game.SORTS[Game.opt.sort]).to_lower() if Game.opt.sort != 3 else "BPM"], 24, soft())
+		tx(mid, 96, 380, Game.t("Aucun morceau trouvé"), 32, INK)
+	elif view.size() > N:
+		var h := 390.0 * N / view.size()
+		pill(Rect2(646, 322, 6, 390), fade(INK, 0.12))
+		pill(Rect2(646, 322 + (390.0 - h) * scroll / (view.size() - N), 6, h), INK)
 	# le titre se recompose de part et d'autre de la frontière
 	var s: Dictionary = Game.songs[sel]
 	var sl := 150.0 * exp(-title_t * 9.0)
-	var big := 170
-	while big > 84 and Game.bold.get_string_size(s.title, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > 1500:
-		big -= 6
-	both(Game.bold, Vector2(960, 860), Game.fit(Game.bold, s.title, big, 1560), big, sl)
-	var sp: float = Game.opt.rate / 100.0     # tout s'affiche à la vitesse choisie
-	var info := "%s, %s BPM, %d:%02d" % [Game.fit(Game.light, Game.t(s.genre) if s.kind == "auto" else s.genre, 30, 420), Game.bpm_text(s.bpm * sp), int(s.duration / sp) / 60, int(s.duration / sp) % 60]
+	var big := Game.fit_size(Game.bold, s.title, 140, 76, 1500)
+	both(Game.bold, Vector2(960, 876), Game.fit(Game.bold, s.title, big, 1560), big, sl)
+	var info := Game.fit(Game.light, Game.t(s.genre) if s.kind == "auto" else s.genre, 28, 420)
+	if s.get("artist", "") != "":
+		info = Game.fit(Game.light, s.artist, 28, 420)
 	if s.kind in ["carte", "perso"] and s.mapper != "":
-		info += Game.t(", carte de ") + Game.fit(Game.light, s.mapper, 30, 300)
+		info += Game.t(", carte de ") + Game.fit(Game.light, s.mapper, 28, 300)
 	elif s.kind == "auto":
 		info += Game.t(", carte automatique")
-	both(Game.light, Vector2(960, 920), info, 30, sl * 0.6)
+	both(Game.light, Vector2(960, 926), info, 28, sl * 0.6)
 	hot.append({"r": Rect2(pos - Vector2(rad, rad), Vector2(rad, rad) * 2.0), "f": go})
 	_side(true)
 	_draw_right(s)
 	if not (leaving and main.loading):
-		_foot([[Game.t("F chercher"), _search], [Game.t("T trier"), _sort], [Game.t("I importer"), _open.bind(2)], [Game.t("Suppr retirer"), remove], [Game.t("E éditer"), edit], [Game.t("N créer"), _open.bind(6)]], [[Game.t("O en ligne"), online.bind({"tab": "maps"})], [Game.t("M modificateurs"), _open.bind(3)], [Game.t("Tab réglages"), _open.bind(1)], [Game.t("Entrée jouer"), go]])
+		_foot([[Game.t("Échap accueil"), _open.bind(8)], [Game.t("R hasard"), luck], [Game.t("I importer"), _open.bind(2)], [Game.t("E éditer"), edit], [Game.t("Suppr retirer"), remove]], [[Game.t("Tab réglages"), _open.bind(1)], [Game.t("C classement"), board], [Game.t("M modificateurs"), _open.bind(3)], [Game.t("Entrée jouer"), go, true]])
 
 ## Nom de difficulté choisi : réduit pour tenir, puis coupé sur deux lignes.
 func _draw_name(s: String, y: float, c: Color) -> void:
-	var size := Game.fit_size(Game.bold, s, 54, 34, 360)
+	var size := Game.fit_size(Game.bold, s, 42, 30, 360)
 	if Game.bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= 360:
-		tx(Game.bold, 1340, y, s, size, c)
+		tx(Game.bold, 1344, y, s, size, c)
 		return
-	size = Game.fit_size(Game.bold, s, 30, 24, 690)
+	size = Game.fit_size(Game.bold, s, 25, 22, 690)
 	var cut := 1
 	for k in range(1, s.length() + 1):
 		if Game.bold.get_string_size(s.left(k), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > 360:
@@ -731,8 +937,8 @@ func _draw_name(s: String, y: float, c: Color) -> void:
 	var sp := s.rfind(" ", cut)
 	if sp > cut / 2:
 		cut = sp
-	tx(Game.bold, 1340, y - 24, s.left(cut).strip_edges(), size, c)
-	tx(Game.bold, 1340, y + 8, Game.fit(Game.bold, s.substr(cut).strip_edges(), size, 360), size, c)
+	tx(Game.bold, 1344, y - 19, s.left(cut).strip_edges(), size, c)
+	tx(Game.bold, 1344, y + 7, Game.fit(Game.bold, s.substr(cut).strip_edges(), size, 360), size, c)
 
 ## Le joueur, en haut à droite : son niveau, son nom s'il est connecté.
 func _draw_who() -> void:
@@ -752,44 +958,55 @@ func _draw_right(s: Dictionary) -> void:
 	var hard := pow(sp, 0.92)     # les étoiles suivent la densité
 	var n: int = s.order.size()
 	var first := clampi(diff - 1, 0, maxi(0, n - 3))
+	tx(Game.light, 1340, 214, Game.t("Difficulté"), 26, fade(CHALK, 0.8))
+	tx(Game.light, 1830, 214, Game.t("‹ › %d sur %d") % [diff + 1, n], 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 	for q in mini(3, n):
 		var d := first + q
-		var y := 272.0 + q * 76.0
+		var y := 280.0 + q * 74.0
 		var on := d == diff
-		var c := ray() if on else fade(CHALK, 0.7)
+		var r := Rect2(1316, y - 47, 538, 66)
+		var c := INK if on else CHALK
+		if on:
+			pill(r, ray())
+		elif r.has_point(_mouse()):
+			pill(r, fade(CHALK, 0.12))
 		var f: Font = Game.bold if on else Game.light
 		var nm := Game.diff_name(sel, d)
 		if on:
 			_draw_name(nm, y, c)
 		else:
-			var z := Game.fit_size(f, nm, 40, 28, 370)
-			tx(f, 1340, y, Game.fit(f, nm, z, 370), z, c)
-		tx(f, 1830, y, "★ " + ("%.1f" % (s.stats[s.order[d]].star * hard)).replace(".", Game.dot()), 40 if on else 30, GOLD if sp != 1.0 and on else c, HORIZONTAL_ALIGNMENT_RIGHT)
-		hot.append({"r": Rect2(1320, y - 52, 530, 72), "f": set_diff.bind(d)})
-	if n > 3:
-		tx(Game.light, 1830, 196, Game.t("%d sur %d") % [diff + 1, n], 24, fade(CHALK, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
-	draw_rect(Rect2(1340, 474, 490, 2), fade(CHALK, 0.28))
-	var b := Game.best(sel, diff)
+			var z := Game.fit_size(f, nm, 34, 26, 370)
+			tx(f, 1344, y - 2, Game.fit(f, nm, z, 370), z, c)
+		tx(Game.bold, 1828, y - 1, "★ " + ("%.1f" % (s.stats[s.order[d]].star * hard)).replace(".", Game.dot()), 34 if on else 30, c if on or sp == 1.0 else GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		hot.append({"r": r, "f": set_diff.bind(d)})
+	# les chiffres de la carte, à la vitesse choisie
 	var st: Dictionary = s.stats[s.order[diff]]
+	var vals := [["Durée", "%d:%02d" % [int(s.duration / sp) / 60, int(s.duration / sp) % 60]], ["BPM", Game.bpm_text(s.bpm * sp)], ["Notes", str(int(st.n))], ["Par seconde", ("%.1f" % (st.nps * sp)).replace(".", Game.dot())]]
+	for k in 4:
+		var x: float = 1340 + [0, 118, 262, 370][k]
+		tx(Game.light, x, 502, Game.t(vals[k][0]), 22, fade(CHALK, 0.75))
+		tx(Game.bold, x, 538, vals[k][1], Game.fit_size(Game.bold, vals[k][1], 32, 22, 130), CHALK if sp == 1.0 or k == 2 else GOLD)
+	draw_rect(Rect2(1340, 564, 490, 2), fade(CHALK, 0.22))
+	var b := Game.best(sel, diff)
 	if b.is_empty():
-		tx(Game.light, 1340, 534, Game.t("Pas encore de record"), 30, fade(CHALK, 0.8))
+		tx(Game.light, 1340, 616, Game.t("Pas encore de record"), 28, fade(CHALK, 0.8))
 	else:
 		var old := Game.outdated(sel, b, diff)
-		tx(Game.light, 1340, 534, (Game.t("Ancienne carte") if s.kind == "perso" else Game.t("Ancien barème")) if old else Game.t("Record"), 28, fade(CHALK, 0.8))
-		tx(Game.bold, 1830, 536, Game.thousands(int(b.score)), 46, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
-		tx(Game.light, 1830, 580, Game.t("Rang %s, %s %%%s") % [b.rank, ("%.2f" % b.acc).replace(".", Game.dot()), "" if old or b.get("mods", "") == "" else ", " + b.mods], 26, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
-	if Reseau.open():
-		tx(Game.light, 1340, 580, Game.t("C classement"), 26, ray())
-		hot.append({"r": Rect2(1326, 550, 200, 44), "f": board})
-	tx(Game.light, 1340, 630, Game.t("%d notes, %s par seconde") % [st.n, ("%.1f" % (st.nps * sp)).replace(".", Game.dot())], 26, fade(CHALK, 0.8) if sp == 1.0 else GOLD)
+		tx(Game.light, 1340, 612, (Game.t("Ancienne carte") if s.kind == "perso" else Game.t("Ancien barème")) if old else Game.t("Record"), 26, fade(CHALK, 0.8))
+		tx(Game.bold, 1830, 616, Game.thousands(int(b.score)), 42, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+		tx(Game.light, 1830, 650, Game.t("Rang %s, %s %%%s") % [b.rank, ("%.2f" % b.acc).replace(".", Game.dot()), "" if old or b.get("mods", "") == "" else ", " + b.mods], 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 	var m := Game.mods_text()
 	var line := "%s   ×%s" % [m, ("%.2f" % Game.mod_mult()).replace(".", Game.dot())] if m != "" else ""
 	if Game.opt.auto:
 		line += Game.t("   Démo")
 	if Game.practice > 0:
 		line += Game.t("   Entraînement")
-	tx(Game.bold, 1340, 690, Game.fit(Game.bold, line.strip_edges(), 32, 490), 32, GOLD)
-	hot.append({"r": Rect2(1320, 656, 530, 50), "f": _open.bind(3)})
+	line = line.strip_edges()
+	var r := Rect2(1316, 676, 538, 54)
+	pill(r, fade(GOLD if line != "" else CHALK, 0.20 if r.has_point(_mouse()) else 0.10))
+	tx(Game.light, 1344, 712, Game.t("Modificateurs"), 25, fade(CHALK, 0.85))
+	tx(Game.bold, 1828, 712, Game.fit(Game.bold, line, 27, 300) if line != "" else Game.t("aucun"), 27, GOLD if line != "" else fade(CHALK, 0.85), HORIZONTAL_ALIGNMENT_RIGHT)
+	hot.append({"r": r, "f": _open.bind(3)})
 
 ## Tableau posé sur la frontière : l'intitulé au jour, la valeur à la nuit, l'astre en curseur.
 func _table(names: Array, vals: Array, size: int) -> void:
@@ -803,13 +1020,43 @@ func _table(names: Array, vals: Array, size: int) -> void:
 
 func _draw_settings() -> void:
 	tx(Game.bold, 90, 150, Game.t("Réglages"), 84, INK)
-	var vals := []
 	for i in ROWS.size():
-		vals.append(("‹  %s  ›" if i == row and i != 3 and i != 6 else "%s") % value(i))
-		hot.append({"r": Rect2(300, row_y(i) - 45, 600, 64), "f": func(): row = i; change(i, -1), "row": i})
-		hot.append({"r": Rect2(1020, row_y(i) - 45, 600, 64), "f": func(): row = i; change(i, 1), "row": i})
-	_table(ROWS, vals, 40)
-	_foot([[Game.t("Flèches choisir et modifier"), Callable()]], [[Game.t("Tab retour"), _open.bind(0)]])
+		var y := row_y(i)
+		var on := i == row
+		_side(false)
+		if on:
+			pill(Rect2(300, y - 39, 600, 54), fade(INK, 0.10))
+		if GROUPS.has(i):
+			tx(Game.bold, 90, y, Game.t(GROUPS[i]), 40, INK)
+			if i > 0:
+				draw_rect(Rect2(90, y - 53, 830, 2), fade(INK, 0.18))
+		tx(Game.bold if on else mid, 880, y, Game.t(ROWS[i]), 33, soft(0.0 if on else 0.12), HORIZONTAL_ALIGNMENT_RIGHT)
+		hot.append({"r": Rect2(300, y - 40, 600, 56), "f": func(): row = i, "row": i})
+		_side(true)
+		if GROUPS.has(i) and i > 0:
+			draw_rect(Rect2(1000, y - 53, 830, 2), fade(CHALK, 0.15))
+		if SLIDE.has(i):
+			var q: Array = SLIDE[i]
+			var k: float = float(Game.opt[q[0]] - q[1]) / (q[2] - q[1])
+			pill(Rect2(1040, y - 15, 300, 8), fade(CHALK, 0.25))
+			var o := 150.0 if i == 3 else 0.0     # le décalage part du milieu
+			pill(Rect2(1040 + minf(o, 300 * k), y - 15, maxf(absf(300 * k - o), 8), 8), ray())
+			draw_circle(Vector2(1040 + 300 * k, y - 11), 14 if on else 10, ray() if on else CHALK, true, -1, true)
+			hot.append({"r": Rect2(1024, y - 36, 332, 50), "f": slide.bind(i), "row": i})
+			chip(1376, y, "‹", false, func(): row = i; change(i, -1), true, 26)
+			tx(Game.bold, 1424, y, value(i), 33, ray() if on else CHALK)
+			chip(1424 + (130 if i == 3 else 52), y, "›", false, func(): row = i; change(i, 1), true, 26)
+		elif PICK.has(i):
+			var x := 1040.0
+			for k in 2:
+				x += chip(x, y, Game.t(PICK[i][k + 1]), Game.opt[PICK[i][0]] == k, func(): row = i; if Game.opt[PICK[i][0]] != k: change(i, 1), true, 27) + 12.0
+		else:
+			var w := chip(1040, y, Game.t("Changer") if i == 2 else value(i), false, func(): row = i; change(i, 1), true, 27)
+			if i == 2:
+				tx(Game.bold, 1056 + w, y, value(i), 33, ray() if on else CHALK)
+		hot.append({"r": Rect2(1020, y - 40, 800, 56), "f": func(): row = i, "row": i})
+	both(Game.light, Vector2(960, 962), Game.t(HELP[row]) if real - status_t > 5.0 else "", 27)
+	_foot([[Game.t("Échap retour"), _open.bind(main.menu_at)]], [[Game.t("Flèches choisir et modifier"), Callable()]])
 
 func _draw_keys() -> void:
 	tx(Game.bold, 90, 150, Game.t("Touches"), 84, INK)
@@ -818,7 +1065,7 @@ func _draw_keys() -> void:
 		vals.append(Game.t("Appuie sur une touche") if waiting == i else Game.key_label(i))
 		hot.append({"r": Rect2(300, row_y(i) - 60, 1320, 90), "f": func(): row = i; waiting = i, "row": i})
 	_table(KEYROWS, vals, 50)
-	_foot([[Game.t("Flèches choisir"), Callable()], [Game.t("Entrée modifier"), Callable()]], [[Game.t("Échap retour"), _open.bind(1)]])
+	_foot([[Game.t("Échap retour"), _open.bind(1)], [Game.t("Flèches choisir"), Callable()]], [[Game.t("Entrée modifier"), func(): waiting = row]])
 
 func _draw_import() -> void:
 	tx(Game.bold, 90, 150, Game.t("Importer"), 84, INK)
@@ -837,7 +1084,7 @@ func _draw_import() -> void:
 		if on:
 			draw_circle(Vector2(1276, y - 12), 9, ray())
 		hot.append({"r": Rect2(1270, y - 48, 580, 70), "f": func(): row = i; open_link(i), "row": i})
-	_foot([[Game.t("Flèches choisir"), Callable()]], [[Game.t("Entrée ouvrir"), Callable()], [Game.t("I retour"), _open.bind(0)]])
+	_foot([[Game.t("Échap retour"), _open.bind(main.menu_at)], [Game.t("Flèches choisir"), Callable()]], [[Game.t("Entrée ouvrir"), func(): open_link(row)]])
 
 # ------------------------------------------------ modificateurs
 func _draw_mods() -> void:
@@ -873,7 +1120,7 @@ func _draw_mods() -> void:
 		_medal(q[0], Vector2(q[1], 872), 38, q[0] == 9)
 		draw_string(Game.bold, Vector2(q[1] - 150, 950), q[2], HORIZONTAL_ALIGNMENT_CENTER, 300, 30, q[3])
 		hot.append({"r": Rect2(q[1] - 100, 825, 200, 140), "f": func(): row = q[0]; change_mod(q[0], 1), "row": q[0]})
-	_foot([[Game.t("Flèches choisir"), Callable()], [Game.t("Entrée activer"), Callable()]], [["P pitch", toggle_pitch], [Game.t("M retour"), _open.bind(0)]])
+	_foot([[Game.t("Échap retour"), _open.bind(0)], [Game.t("Flèches choisir"), Callable()]], [["P pitch", toggle_pitch], [Game.t("Entrée activer"), func(): change_mod(row, 1)]])
 
 func _mod(i: int, at: Vector2, night: bool) -> void:
 	var c := CHALK if night else INK
@@ -953,4 +1200,4 @@ func _draw_calib() -> void:
 	tx(Game.bold, 480, 620, Game.t("tôt"), 40, INK, HORIZONTAL_ALIGNMENT_RIGHT)
 	tx(Game.bold, 1440, 620, Game.t("tard"), 40, CHALK)
 	both(Game.bold, Vector2(960, 890), "%d / 20" % taps.size(), 150)
-	_foot([[Game.t("N’importe quelle touche"), Callable()]], [[Game.t("Échap annuler"), _open.bind(1)]])
+	_foot([[Game.t("Échap annuler"), _open.bind(1)]], [[Game.t("N’importe quelle touche"), Callable()]])

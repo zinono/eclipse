@@ -12,10 +12,10 @@ Touches : D F J K pour les notes, Espace aux bifurcations, Entrée pour la Couro
 Tout se change dans les réglages (Tab). F11 : plein écran.
 Maintiens Retour arrière pour recommencer, F3 et F4 pour la vitesse des notes.
 Tu peux glisser des cartes osu!mania 4K, Quaver, StepMania ou une musique dans la fenêtre.
-Éditeur de niveaux : E dans le menu pour modifier un morceau, N pour en créer un, H pour l’aide.
+Éditeur de niveaux : E dans la liste des morceaux pour modifier, N pour en créer un, H pour l’aide.
 K crée un fichier .eclipse à envoyer : ton pote le glisse dans la fenêtre du jeu.
 
-Espace en ligne : O dans le menu, pour les maps des autres joueurs et les classements.
+Espace en ligne : O dans le menu, pour les maps des autres joueurs, les classements et tes amis.
 Pas d’e-mail demandé, et le jeu marche aussi sans compte.
 
 Le jeu se met à jour tout seul : la nouvelle version se télécharge pendant que tu joues

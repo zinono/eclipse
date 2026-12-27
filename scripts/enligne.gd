@@ -57,6 +57,12 @@ func _ready() -> void:
 		_publish(st.publier)
 		st.erase("publier")
 	load_tab()
+	if st.has("ajout"):
+		st.erase("ajout")
+		add_friend()
+	elif st.has("choisir"):
+		st.erase("choisir")
+		choose_level()
 
 func _net() -> void:
 	if form.is_empty() and link.is_empty():
@@ -345,6 +351,31 @@ func find(carte: String) -> Array:
 	var d: int = Game.songs[i].order.find(k.substr(cut + 1)) if i >= 0 else -1
 	return [i, d] if d >= 0 else []
 
+## Ajoute un ami par son pseudo : il n'a pas besoin d'avoir un score.
+func add_friend() -> void:
+	if not _need():
+		return
+	ask_form(Game.t("Ajouter un ami"), [{"l": Game.t("Son pseudo exact"), "v": "", "max": 20}], Game.t("Ajouter"),
+		[Game.t("Il n’a rien à accepter."), Game.t("Tu verras ses scores et sa place dans « Mes amis »."), Game.t("Pour qu’il te voie aussi, il doit t’ajouter de son côté.")], func(v):
+		var nm: String = str(v[0]).strip_edges()
+		if nm == "":
+			return {"ok": false, "e": "pseudo_vide", "d": {}}
+		var r = await Reseau.ask("GET", "/v1/joueurs/" + nm.uri_encode())
+		if not r.ok:
+			return {"ok": false, "e": "joueur_inconnu" if r.e == "introuvable" else r.e, "d": {}}
+		if r.d.joueur.id == Reseau.joueur.get("id", ""):
+			return {"ok": false, "e": "soi_meme", "d": {}}
+		nm = r.d.joueur.pseudo
+		r = await Reseau.ask("POST", "/v1/ami", {"id": r.d.joueur.id, "oui": true})
+		if r.ok:
+			r.d["pseudo"] = nm
+		return r, func(r):
+			main.play_sfx("tick")
+			amis = true
+			tab = "classement"
+			load_tab()
+			tell(Game.t("%s est dans tes amis") % r.d.pseudo))
+
 func friend(j: Dictionary) -> void:
 	if _need():
 		work(Game.t("Envoi"), Reseau.ask.bind("POST", "/v1/ami", {"id": j.id, "oui": not j.ami}), func(r):
@@ -614,6 +645,9 @@ func _input(e: InputEvent) -> void:
 				typing = true
 			elif tab == "classement" and not items.is_empty() and detail.has("joueur"):
 				friend(detail.joueur)
+		KEY_A:
+			if tab == "classement":
+				add_friend()
 		KEY_T:
 			if tab == "maps":
 				_sort()
@@ -758,8 +792,9 @@ func _list() -> void:
 			btn(170 + w, 222, Game.t("Maps de ce joueur") if st.get("auteur", "") != "" else "G " + Game.t(FILTRES[filtre]), back if st.get("auteur", "") != "" else _filter, false, 28)
 		"classement":
 			var w := btn(90, 222, "G " + (Game.t("Mes amis") if amis else Game.t("Le monde entier")), _friends, false, 28)
+			w += btn(130 + w, 222, "A " + Game.t("Ajouter un ami"), add_friend, false, 28)
 			if place > 0:
-				tx(mid, 130 + w, 222, Game.t("Ta place : %d") % place, 28, INK)
+				tx(mid, 170 + w, 222, Game.t("Ta place : %d") % place, 28, INK)
 		"scores":
 			var s: Dictionary = Game.songs[st.song]
 			tx(Game.bold, 90, 214, Game.fit(Game.bold, "%s, %s" % [s.title, Game.diff_name(st.song, st.diff)], 32, 560), 32, INK)
@@ -772,6 +807,8 @@ func _list() -> void:
 		tx(mid, 90, TOP + 10, head, 36, INK)
 		if err != "" and not loading:
 			btn(90, TOP + 70, Game.t("Réessayer"), load_tab, false)
+	elif tab == "classement" and amis and items.size() == 1:
+		tx(mid, 90, TOP + ROW_H + 20, Game.t("Pas encore d’ami : ajoute-en un avec A"), 30, INK)
 	for i in range(maxi(0, int(scroll) - 1), mini(items.size(), int(scroll) + SHOWN + 2)):
 		var y := TOP + (i - scroll) * ROW_H
 		var a := smoothstep(TOP - 60.0, TOP - 10.0, y) * (1.0 - smoothstep(TOP + (SHOWN - 0.6) * ROW_H, TOP + SHOWN * ROW_H, y))

@@ -86,6 +86,7 @@ func _side(right: bool) -> void:
 	draw_set_transform(Vector2(e if right else -e, 0))
 
 ## Bas de l'écran : chaque [texte, action] est aussi un bouton ; une action vide n'est qu'une indication.
+## Un troisième élément vrai met le bouton en avant.
 func _foot(l: Array, r: Array) -> void:
 	_side(false)
 	var x := 90.0
@@ -96,17 +97,73 @@ func _foot(l: Array, r: Array) -> void:
 	for k in range(r.size() - 1, -1, -1):
 		x -= _button(r[k], x, true) + 40.0
 
+const CAPS := ["Échap", "Esc", "Entrée", "Enter", "Tab", "Suppr", "Del", "Espace", "Space"]
+
+## Gélule : la touche en gras, puis ce qu'elle fait.
 func _button(q: Array, x: float, night: bool) -> float:
 	var f: Font = Game.light if night else mid
 	var c := CHALK if night else INK
-	var w := f.get_string_size(q[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x
+	var main_one: bool = q.size() > 2 and q[2]
+	var s: String = q[0]
+	var cut := s.find(" ")
+	var cap := s.left(cut) if cut > 0 else ""
+	if cap.length() != 1 and not cap in CAPS:
+		cap = ""
+	var rest := s.substr(cut + 1) if cap != "" else s
+	var size := 30 if main_one else 25
+	var wc := Game.bold.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 9.0 if cap != "" else 0.0
+	var w := wc + (Game.bold if main_one else f).get_string_size(rest, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if main_one:
+		w += 20.0
 	var x0 := x - w if night else x
-	tx(f, x0, 1026, q[0], 26, c)
+	var ink := c
 	if q[1].is_valid():
-		var r := Rect2(x0 - 18, 986, w + 36, 62)
-		hot.append({"r": r, "f": q[1]})
-		if r.has_point(get_local_mouse_position()):
-			draw_rect(Rect2(x0, 1035, w, 3), c)
+		var r := Rect2(x0 - 15, 994, w + 30, 48)
+		var over := r.has_point(_mouse())
+		hot.append({"r": Rect2(x0 - 18, 986, w + 36, 62), "f": q[1]})
+		var full := main_one or over
+		pill(r, (ray() if main_one and night else c) if full else fade(c, 0.11))
+		if main_one and over:
+			pill(r.grow(5), Color.TRANSPARENT, c, 3)
+		if full:
+			ink = INK if night else day()
+	var tx0 := x0 + (10.0 if main_one else 0.0)
+	tx(Game.bold, tx0, 1028 if main_one else 1026, cap, size, ink)
+	tx(Game.bold if main_one else f, tx0 + wc, 1028 if main_one else 1026, rest, size, fade(ink, 0.92))
+	return w
+
+## Souris dans le repère du dessin en cours.
+func _mouse() -> Vector2:
+	return get_local_mouse_position()
+
+## Forme pleine aux bouts ronds, avec ou sans contour.
+func pill(r: Rect2, c: Color, line := Color.TRANSPARENT, width := 0, round := 99.0) -> void:
+	var b := StyleBoxFlat.new()
+	b.bg_color = c
+	b.draw_center = c.a > 0.0
+	b.set_corner_radius_all(int(minf(round, r.size.y / 2.0)))
+	b.corner_detail = 12
+	b.border_color = line
+	b.set_border_width_all(width)
+	draw_style_box(b, r)
+
+## Petit choix en gélule. Renvoie sa largeur.
+func chip(x: float, y: float, s: String, on: bool, f: Callable, night := false, size := 24) -> float:
+	var c := CHALK if night else INK
+	var w := Game.bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 28.0
+	var r := Rect2(x, y - size - 3, w, size + 16)
+	var over := r.has_point(_mouse())
+	pill(r, (ray() if night else c) if on else fade(c, 0.22 if over else 0.10))
+	tx(Game.bold if on else (Game.light if night else mid), x + 14, y, s, size, (INK if night else day()) if on else c)
+	hot.append({"r": r.grow(4), "f": f})
+	return w
+
+## Touche à côté d'un texte.
+func keycap(x: float, y: float, s: String, night := false, size := 22) -> float:
+	var c := CHALK if night else INK
+	var w := Game.bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 20.0
+	pill(Rect2(x, y - size - 3, w, size + 14), Color.TRANSPARENT, fade(c, 0.45), 2, 10)
+	tx(Game.bold, x + 10, y, s, size, fade(c, 0.85))
 	return w
 
 ## Déclenche la zone cliquée, s'il y en a une.

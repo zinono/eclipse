@@ -12,10 +12,10 @@ Keys: D F J K for the notes, Space at the forks, Enter for the Crown, Esc to pau
 Everything can be changed in the settings (Tab). F11: full screen.
 Hold Backspace to restart, F3 and F4 change the note speed.
 You can drop osu!mania 4K, Quaver or StepMania maps, or any music file, into the window.
-Level editor: press E in the menu to edit a song, N to create one, H for help.
+Level editor: press E in the song list to edit a song, N to create one, H for help.
 K makes an .eclipse file to send: your friend drops it into the game window.
 
-Online space: press O in the menu for other players' maps, rankings and the daily challenge.
+Online space: press O in the menu for other players' maps, rankings and friends.
 No email needed, and the game also works without an account.
 
 The game updates itself: the new version downloads while you play

@@ -183,6 +183,24 @@ func _ready() -> void:
 	await shot("inscription")
 	s.back()
 	ok(s.form.is_empty() and main.screen == s, "Échap ferme le formulaire")
+	# ami ajouté par son pseudo : inconnu, soi-même, puis pour de vrai
+	s.set_tab("classement")
+	for q in [["", "pseudo"], ["PersonneIci", "Aucun joueur"], [Reseau.joueur.pseudo, "toi"]]:
+		s.add_friend()
+		s.form.fields[0].v = q[0]
+		s.submit_form()
+		while s.working != "":
+			await get_tree().process_frame
+		ok(not s.form.is_empty() and s.say.contains(q[1]), "ami refusé « %s » : %s" % [q[0], s.say])
+	var other := {"pseudo": ("Lune" if str(Reseau.joueur.pseudo).begins_with("Astre") else "Astre") + tag}
+	s.add_friend()
+	s.form.fields[0].v = " " + str(other.pseudo).to_upper() + " "
+	s.submit_form()
+	while s.working != "" or s.loading:
+		await get_tree().process_frame
+	ok(s.form.is_empty() and s.amis and s.items.any(func(x): return x.pseudo == other.pseudo), "ami ajouté par son nom : %s" % s.say)
+	await shot("ami")
+	s.amis = false
 	s.set_tab("maps")
 	await get_tree().create_timer(0.5).timeout
 	s._publish(id)

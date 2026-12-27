@@ -69,6 +69,7 @@ var kick := 0.0
 var bass_slow := 0.0
 var env: Environment
 var online := {}              # où l'on était dans l'espace en ligne
+var menu_at := 8              # écran du menu où revenir : 8 accueil, 0 morceaux
 var last_menu := -1           # morceau à montrer en revenant au menu
 
 func _ready() -> void:
@@ -137,16 +138,20 @@ func _ready() -> void:
 	for q in ["originaux", "drops", "mondes", "verif", "reseau_essai", "recaler", "anglais_vues", "parties"]:     # outils du projet, absents du jeu distribué
 		if args.has("--" + q):
 			testing = true
+			menu_at = 0
 			var o: Node = load("res://outils/%s.gd" % q).new()
 			o.main = self
 			add_child(o)
 			return
 	if args.has("--sim") or args.has("--ui") or args.has("--shots") or args.has("--perf") or args.has("--import") or args.has("--son") or args.has("--editeur"):
 		testing = true
+		menu_at = 0
 		var t: Node = load("res://scripts/essais_editeur.gd" if args.has("--editeur") else "res://scripts/essais_son.gd" if args.has("--son") else "res://scripts/mesure.gd" if args.has("--perf") else ("res://scripts/essais_import.gd" if args.has("--import") else "res://scripts/essais.gd")).new()
 		t.main = self
 		add_child(t)
 		return
+	if Game.opt.full == 1:
+		get_window().mode = Window.MODE_FULLSCREEN
 	show_menu()
 
 func play_sfx(n: String) -> void:
@@ -431,6 +436,7 @@ func start_song(i: int, d: int, r := {}) -> void:
 		return
 	if r.is_empty():
 		release_held()
+	menu_at = 0
 	Game.last_song = i
 	Game.last_diff = d
 	Game.save()

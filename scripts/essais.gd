@@ -21,6 +21,9 @@ func make(i: int, d: int) -> Node2D:
 	return p
 
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has("accueil"):
+		accueil()
+		return
 	if OS.get_cmdline_user_args().has("quatorze"):
 		quatorze()
 		return
@@ -60,6 +63,122 @@ func foot(m, action: Callable) -> void:
 
 func has_foot(m, action: Callable) -> bool:
 	return m.hot.any(func(h): return h.r.position.y == 986 and h.f == action and h.f.get_bound_arguments() == action.get_bound_arguments())
+
+## Clique au centre de la première zone qui porte ce texte de ligne, comme une vraie souris.
+func click_at(m, p: Vector2) -> void:
+	for h in m.hot:
+		if h.r.has_point(p):
+			h.f.call()
+			return
+	check(false, "rien à cliquer en %s" % p)
+
+## L'accueil et les nouveaux chemins : clavier, souris, retours au bon écran.
+func accueil() -> void:
+	Game.opt.lang = 0
+	Reseau.adresse = "http://127.0.0.1:9"
+	main.menu_at = 8
+	main.show_menu()
+	await wait(1.0)
+	var m = main.screen
+	check(m.panel == 8, "le jeu s'ouvre sur l'accueil")
+	# chaque destination au clavier, puis retour sur la même ligne
+	for q in [[0, 0], [2, 6], [3, 2], [4, 1]]:
+		m.row = 0
+		for k in q[0]:
+			tap(m, KEY_DOWN)
+		tap(m, KEY_ENTER)
+		check(m.panel == q[1], "accueil vers %d" % q[1])
+		tap(m, KEY_ESCAPE)
+		check(m.panel == 8 and m.row == q[0], "retour de %d à l'accueil, ligne %d" % [q[1], m.row])
+	# à la souris : la ligne 4 ouvre les réglages, le bouton du bas ramène
+	await wait(0.2)
+	click_at(m, Vector2(300, 320 + 4 * 104))
+	check(m.panel == 1, "réglages à la souris")
+	await wait(0.2)
+	foot(m, m._open.bind(8))
+	check(m.panel == 8, "bouton retour")
+	# réglettes, choix et lignes
+	m._open(1)
+	await wait(0.2)
+	var f0: Array = [Game.opt.speed, Game.opt.fx, Game.opt.track, Game.opt.full]
+	click_at(m, Vector2(1424 + 60, m.row_y(0) - 10))
+	check(Game.opt.speed == f0[0] + 1 and m.row == 0, "flèche de la vitesse")
+	for i in m.PICK:
+		if i == 9:
+			continue
+		var k0: int = Game.opt[m.PICK[i][0]]
+		m.row = i
+		tap(m, KEY_ENTER)
+		check(Game.opt[m.PICK[i][0]] == 1 - k0, "choix %d" % i)
+		tap(m, KEY_LEFT)
+		check(Game.opt[m.PICK[i][0]] == k0, "choix %d rendu" % i)
+	for i in m.SLIDE:
+		var o: Array = m.SLIDE[i]
+		var k0: int = Game.opt[o[0]]
+		for k in 90:
+			m.change(i, 1)
+		check(Game.opt[o[0]] == o[2], "réglette %d au plus" % i)
+		for k in 90:
+			m.change(i, -1)
+		check(Game.opt[o[0]] == o[1], "réglette %d au moins" % i)
+		Game.opt[o[0]] = k0
+	Game.opt.speed = f0[0]
+	m.row = 2
+	tap(m, KEY_ENTER)
+	check(m.panel == 4, "touches")
+	tap(m, KEY_ESCAPE)
+	check(m.panel == 1 and m.row == 2, "retour aux réglages")
+	tap(m, KEY_ESCAPE)
+	check(m.panel == 8, "retour à l'accueil")
+	# morceaux : familles, tri, hasard, recherche
+	tap(m, KEY_F)
+	check(m.panel == 0 and m.typing, "F cherche depuis l'accueil")
+	tap(m, KEY_ESCAPE)
+	m.set_lot(1)
+	check(m.view.size() == 3 and m.view.has(m.sel), "famille du jeu")
+	m.set_lot(2)
+	var imp: int = m.view.size()
+	m.set_lot(3)
+	check(3 + imp + m.view.size() == Game.songs.size(), "les familles couvrent tout")
+	tap(m, KEY_G)
+	check(m.lot == 0 and m.view.size() == Game.songs.size(), "toutes les familles")
+	var was: int = m.sel
+	tap(m, KEY_R)
+	check(m.sel != was, "hasard")
+	m.choose(0)
+	await wait(0.2)
+	click_at(m, Vector2(130, 283))
+	check(Game.opt.sort == 0, "tri à la souris")
+	m._open(6)
+	tap(m, KEY_RIGHT)
+	check(m.row >= m.rows_of().size() - 2, "de l'autre côté de l'écran de création")
+	tap(m, KEY_ESCAPE)
+	check(m.panel == 0, "création vers morceaux")
+	tap(m, KEY_ESCAPE)
+	check(m.panel == 8, "morceaux vers accueil")
+	# un premier Échap prévient seulement
+	tap(m, KEY_ESCAPE)
+	check(m.row == 5 and m.status != "" and m.real - m.quit_t < 1.0, "Échap demande confirmation")
+	m.quit_t = -9.0
+	# en ligne : chaque raccourci, puis retour à l'accueil
+	for st in [{"tab": "classement"}, {"tab": "classement", "ajout": true}, {"tab": "maps", "choisir": true}]:
+		main.screen.online(st)
+		await wait(1.0)
+		var o = main.screen
+		check(o.has_method("load_tab") and o.tab in ["classement", "profil", "maps"], "en ligne")
+		o.leave()
+		await wait(1.0)
+		check(main.screen.get("panel") == 8, "retour en ligne vers accueil")
+	# C joue le morceau en écoute, et la partie ramène aux morceaux
+	tap(main.screen, KEY_C)
+	await launched()
+	await wait(0.8)
+	check(main.screen.get("song") != null and main.menu_at == 0, "partie depuis l'accueil")
+	main.show_menu()
+	await wait(1.0)
+	check(main.screen.panel == 0, "après une partie : les morceaux")
+	print("ACCUEIL ", "OK" if fails == 0 else "ECHEC")
+	get_tree().quit(fails)
 
 ## Vérifie chaque correction demandée, dans de vraies conditions de jeu.
 func quatorze() -> void:
@@ -821,11 +940,55 @@ func panels() -> void:
 	develop()
 	get_tree().quit()
 
+## Tous les écrans du menu, avec la bibliothèque du profil en cours.
+func menus() -> void:
+	Game.opt.lang = int(OS.get_cmdline_user_args()[2])
+	main.menu_at = 8
+	Reseau.adresse = "http://127.0.0.1:9"
+	main.show_menu()
+	await wait(2.0)
+	var m = main.screen
+	await snap("m_accueil")
+	Maj.next = "9.9"
+	Maj.state = "prete"
+	m.row = 5
+	await wait(0.2)
+	await snap("m_accueil_maj")
+	m._open(0)
+	await wait(0.6)
+	await snap("m_morceaux_maj")
+	Maj.state = ""
+	m.choose(m.view[mini(6, m.view.size() - 1)])
+	Game.scores["%s/%s" % [Game.songs[m.sel].id, Game.songs[m.sel].order[m.diff]]] = {"score": 412300, "rank": "A", "acc": 93.4, "combo": 120, "v": Game.BAREME}
+	Game.opt.mods = ["HR", "HD"]
+	Game.opt.rate = 150
+	await wait(1.6)
+	await snap("m_morceaux")
+	Game.opt.mods = []
+	Game.opt.rate = 100
+	m._search()
+	m.query = "a"
+	m._filter()
+	await wait(0.4)
+	await snap("m_recherche")
+	m.query = ""
+	m._open(8)
+	for q in [[1, "reglages"], [2, "import"], [6, "creer"], [3, "mods"], [4, "touches"]]:
+		m._open(q[0])
+		m.row = 1
+		await wait(0.5)
+		await snap("m_" + q[1])
+	develop()
+	get_tree().quit()
+
 func shots() -> void:
 	var a := OS.get_cmdline_user_args()
 	var i := int(a[2])
 	if a.size() > 3 and a[3] == "panneaux":
 		await panels()
+		return
+	if a.size() > 3 and a[3] == "menus":
+		await menus()
 		return
 	if a.size() > 3 and a[3] == "lecture":
 		Game.opt.track = 1
