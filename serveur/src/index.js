@@ -47,6 +47,6 @@ export default {
   },
 };
 const accueil = (env) => page('ÉCLIPSE', `<p>Un jeu de rythme à quatre touches, entre Soleil et Lune. Crée tes maps, partage-les, et bats les scores des autres joueurs.</p><p><a class="b" href="${env.JEU}/releases/latest">Télécharger le jeu</a></p><p><a href="/regles">Règles et données personnelles</a></p>`);
-const regles = () => page('Règles et données', `<h2>Règles</h2><p>Publie seulement des maps dont tu as le droit de partager la musique. Pas d’insultes, pas de contenu haineux ou sexuel, pas de triche. Une map ou un message signalé par trois joueurs est masqué, puis un modérateur décide.</p>
+const regles = () => page('Règles et données', `<h2>Règles</h2><p>Publie seulement des maps dont tu as le droit de partager la musique. Pas d’insultes, pas de contenu haineux ou sexuel, pas de triche. Une map ou un message signalé par trois joueurs actifs est masqué, puis un modérateur décide.</p>
 <h2>Ce qui est gardé</h2><p>Ton pseudo, ton profil, tes scores, tes maps, tes messages et, si tu te connectes avec Discord ou Google, un simple numéro de compte. Ton adresse e-mail n’est jamais demandée ni lue. Ton mot de passe n’est gardé que sous une forme illisible. Ton adresse IP n’est pas enregistrée ; une empreinte qui change chaque jour limite les abus.</p>
 <h2>Tout effacer</h2><p>Dans le jeu : Compte, puis Supprimer mon compte. Tout disparaît aussitôt, y compris tes maps.</p>`);

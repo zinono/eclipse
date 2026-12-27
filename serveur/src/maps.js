@@ -1,17 +1,37 @@
 // Maps de la communauté : publication, recherche, téléchargement, avis, modération.
 import { refuse, maintenant, texte, nombre, entier, couleur, simple, frein, grossier } from './outils.js';
+import { fiche as ficheDe, lireMap } from './jeu.js';
+import { refaire } from './scores.js';
 
 export const TAILLE = 20 * 1024 * 1024;
 const PAR_JOUR = 12, PAR_JOUEUR = 60, PAGE = 24;
 const TRIS = { recents: 'm.maj DESC', aimes: 'm.aimes DESC, m.maj DESC', jouees: 'm.recus DESC, m.maj DESC', faciles: 'm.etoiles ASC, m.maj DESC', durs: 'm.etoiles DESC, m.maj DESC' };
 const id = (x) => (typeof x === 'string' && /^[0-9a-z_-]{6,40}$/i.test(x) ? x : refuse('valeur'));
 
-const vue = (m, moi) => ({ id: m.id, titre: m.titre, artiste: m.artiste, texte: m.texte, auteur: { id: m.auteur, pseudo: m.pseudo }, bpm: m.bpm, duree: m.duree, c1: m.c1, c2: m.c2, diffs: JSON.parse(m.diffs), rev: m.rev, taille: m.taille, sha: m.sha, aimes: m.aimes, recus: m.recus, coms: m.coms, choix: m.choix === 1, etat: m.etat, maj: m.maj, aime: !!m.aime, mienne: !!moi && moi.id === m.auteur });
+const vue = (m, moi) => ({ id: m.id, titre: m.titre, artiste: m.artiste, texte: m.texte, dapres: m.dapres, auteur: { id: m.auteur, pseudo: m.pseudo }, bpm: m.bpm, duree: m.duree, c1: m.c1, c2: m.c2, diffs: JSON.parse(m.diffs), rev: m.rev, taille: m.taille, sha: m.sha, aimes: m.aimes, recus: m.recus, coms: m.coms, choix: m.choix === 1, etat: m.etat, maj: m.maj, aime: !!m.aime, mienne: !!moi && moi.id === m.auteur });
 
 async function lire(env, x, moi) {
   const m = await env.DB.prepare('SELECT m.*, j.pseudo, EXISTS(SELECT 1 FROM aimes a WHERE a.map = m.id AND a.joueur = ?2) aime FROM maps m JOIN joueurs j ON j.id = m.auteur WHERE m.id = ?1').bind(id(x), moi?.id ?? '').first();
   if (!m || (m.etat !== 'publie' && !(moi && (moi.id === m.auteur || moi.admin)))) refuse('introuvable', 404);
   return m;
+}
+
+/** Retire du classement les scores de cartes changées ou supprimées, puis refait les totaux des joueurs touchés. */
+async function oublier(env, x, noms, rev) {
+  const c = JSON.stringify(noms.map((n) => `c:${x}/${n}`)), q = (s) => env.DB.prepare(s).bind(c), W = 'WHERE carte IN (SELECT value FROM json_each(?1))';
+  const qui = (await q(`SELECT DISTINCT joueur FROM scores ${W}`).all()).results.map((j) => j.joueur);
+  await env.DB.batch([
+    ...(rev ? [env.DB.prepare(`INSERT OR REPLACE INTO anciens SELECT joueur, carte, ?2, score, precis, combo, rang, mods, points, cree FROM scores ${W}`).bind(c, rev)] : [q(`DELETE FROM anciens ${W}`)]),
+    q(`DELETE FROM scores ${W}`), q(`DELETE FROM rejeux ${W}`),
+  ]);
+  if (qui.length) await refaire(env, qui);
+}
+/** Marque courte des notes d'une carte, pour savoir si elles ont changé. */
+function marque(c, portes) {
+  let h = 7;
+  for (const s of ['soleil', 'lune']) for (const [t, l, d] of [...c[s], [0, s.length, 0]]) h = (Math.imul(h, 31) + Math.round(t * 1e4) * 7 + l * 3 + Math.round(d * 1e4)) | 0;
+  for (const g of portes) h = (Math.imul(h, 31) + Math.round(g * 1e4)) | 0;
+  return h;
 }
 
 export const routes = {
@@ -49,6 +69,8 @@ export const routes = {
     if (la && la.auteur !== moi.id) refuse('pas_a_toi', 403);
     if (la && la.etat === 'cache') refuse('retiree', 403);
     if (la && la.etat === 'publie' && rev <= la.rev) refuse('deja');
+    // les mêmes notes, publiées par quelqu'un d'autre : c'est sa map
+    if (await env.DB.prepare("SELECT 1 FROM maps m, json_each(m.diffs) e WHERE m.auteur != ? AND m.id != ? AND json_extract(e.value, '$.empreinte') IN (SELECT value FROM json_each(?)) LIMIT 1").bind(moi.id, x, JSON.stringify(diffs.map((d) => d.empreinte))).first()) refuse('copie');
     if (!la) {
       const n = await env.DB.prepare('SELECT COUNT(*) n FROM maps WHERE auteur = ?').bind(moi.id).first();
       if (n.n >= PAR_JOUEUR) refuse('trop');
@@ -62,20 +84,35 @@ export const routes = {
     const x = id(arg);
     const f = JSON.parse((await env.DB.prepare('SELECT donnees FROM fiches WHERE map = ? AND joueur = ? AND fin > ?').bind(x, moi.id, maintenant()).first())?.donnees || 'null');
     if (!f) refuse('expire', 410);
-    const [titre, artiste, mot, cherche, bpm, duree, c1, c2, diffs, etoiles, rev, taille, somme] = f;
+    const [titre, artiste, mot, cherche, bpm, duree, c1, c2, dites, , rev, taille, somme] = f;
     if (Number(req.headers.get('Content-Length')) !== taille || !req.body) refuse('valeur');
     await frein(env, 'fic|' + moi.id, PAR_JOUR * 2, 86400);
-    const la = await env.DB.prepare('SELECT auteur, fichier, etat FROM maps WHERE id = ?').bind(x).first();
+    const la = await env.DB.prepare('SELECT auteur, fichier, etat, diffs, rev FROM maps WHERE id = ?').bind(x).first();
     if (la && (la.auteur !== moi.id || la.etat === 'cache')) refuse('pas_a_toi', 403);
-    // l'empreinte est vérifiée par le jeu de celui qui télécharge : ici, le fichier passe sans être gardé en mémoire
+    const b = await req.arrayBuffer();
+    if (b.byteLength !== taille) refuse('valeur');
+    // étoiles et nombre de notes viennent du fichier, jamais de ce que le jeu annonce
+    const lu = (await lireMap(b)) || refuse('abime');
+    const liste = JSON.parse(dites).map((d) => {
+      const c = Object.hasOwn(lu.cartes, d.nom) ? lu.cartes[d.nom] : refuse('abime');
+      if (!c.soleil.length && !c.lune.length) refuse('abime');
+      return { nom: d.nom, empreinte: d.empreinte, ...ficheDe(c, lu.portes), h: marque(c, lu.portes) };
+    });
+    const diffs = JSON.stringify(liste), etoiles = Math.max(...liste.map((d) => Math.max(d.etoiles, d.lune))), dapres = texte(lu.dapres, 80);
     const nom = `map|${x}|${rev}`, t = maintenant();
-    await env.FICHIERS.put(nom, req.body);
-    const ok = await env.DB.prepare(`INSERT INTO maps(id, auteur, titre, artiste, texte, cherche, bpm, duree, c1, c2, diffs, etoiles, rev, taille, sha, fichier, etat, cree, maj) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'publie',?17,?17)
-      ON CONFLICT(id) DO UPDATE SET titre=?3, artiste=?4, texte=?5, cherche=?6, bpm=?7, duree=?8, c1=?9, c2=?10, diffs=?11, etoiles=?12, rev=?13, taille=?14, sha=?15, fichier=?16, etat='publie', maj=?17 WHERE auteur = ?2 AND etat != 'cache'`)
-      .bind(x, moi.id, titre, artiste, mot, cherche, bpm, duree, c1, c2, diffs, etoiles, rev, taille, somme, nom, t).run();
+    await env.FICHIERS.put(nom, b);
+    await env.FICHIERS.put(`notes|${x}|${rev}`, JSON.stringify(lu));
+    const ok = await env.DB.prepare(`INSERT INTO maps(id, auteur, titre, artiste, texte, cherche, bpm, duree, c1, c2, diffs, etoiles, rev, taille, sha, fichier, etat, cree, maj, dapres) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,'publie',?17,?17,?18)
+      ON CONFLICT(id) DO UPDATE SET titre=?3, artiste=?4, texte=?5, cherche=?6, bpm=?7, duree=?8, c1=?9, c2=?10, diffs=?11, etoiles=?12, rev=?13, taille=?14, sha=?15, fichier=?16, etat='publie', maj=?17, dapres=?18 WHERE auteur = ?2 AND etat != 'cache'`)
+      .bind(x, moi.id, titre, artiste, mot, cherche, bpm, duree, c1, c2, diffs, etoiles, rev, taille, somme, nom, t, dapres).run();
     if (!ok.meta.changes) refuse('pas_a_toi', 403);
     await env.DB.prepare('DELETE FROM fiches WHERE map = ? AND joueur = ?').bind(x, moi.id).run();
-    if (la?.fichier && la.fichier !== nom) await env.FICHIERS.delete(la.fichier);
+    if (la?.fichier && la.fichier !== nom) {
+      await env.FICHIERS.delete(la.fichier);
+      await env.FICHIERS.delete(`notes|${x}|${la.rev}`);
+      const change = JSON.parse(la.diffs).filter((d) => { const n = liste.find((q) => q.nom === d.nom); return !n || n.empreinte !== d.empreinte || ('h' in d && d.h !== n.h); });
+      if (change.length) await oublier(env, x, change.map((d) => d.nom), la.rev);
+    }
     return { map: vue(await lire(env, x, moi), moi) };
   },
   'GET /v1/maps/:/fichier': async ({ env, req, arg, moi, plus }) => {
@@ -110,17 +147,19 @@ export const routes = {
     const m = await lire(env, arg, moi);
     if (m.auteur !== moi.id) refuse('pas_a_toi', 403);
     await env.FICHIERS.delete(m.fichier);
+    await env.FICHIERS.delete(`notes|${m.id}|${m.rev}`);
+    await oublier(env, m.id, JSON.parse(m.diffs).map((d) => d.nom));
     await env.DB.batch(['DELETE FROM coms WHERE map = ?', 'DELETE FROM aimes WHERE map = ?', "DELETE FROM alertes WHERE genre = 'map' AND cible = ?", "DELETE FROM scores WHERE carte LIKE 'c:' || ? || '/%'", "DELETE FROM rejeux WHERE carte LIKE 'c:' || ? || '/%'", 'DELETE FROM maps WHERE id = ?'].map((s) => env.DB.prepare(s).bind(m.id)));
     return {};
   },
-  /** Trois joueurs différents suffisent à masquer une map ou un commentaire, le temps qu'un modérateur regarde. */
+  /** Trois vrais joueurs suffisent à masquer une map ou un commentaire, le temps qu'un modérateur regarde. Un compte trop neuf est lu par le modérateur, mais ne compte pas. */
   'POST /v1/alerte': async ({ env, corps, moi }) => {
     const genre = ['map', 'com', 'joueur'].includes(corps.genre) ? corps.genre : refuse('valeur'), cible = String(corps.cible).slice(0, 40);
     await frein(env, 'al|' + moi.id, 15, 86400);
     const table = { map: 'maps', com: 'coms', joueur: 'joueurs' }[genre];
     if (!(await env.DB.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).bind(cible).first())) refuse('introuvable', 404);
     await env.DB.prepare('INSERT OR REPLACE INTO alertes VALUES (?,?,?,?,?)').bind(moi.id, genre, cible, texte(corps.raison, 160), maintenant()).run();
-    const n = (await env.DB.prepare('SELECT COUNT(*) n FROM alertes WHERE genre = ? AND cible = ?').bind(genre, cible).first()).n;
+    const n = (await env.DB.prepare('SELECT COUNT(*) n FROM alertes a JOIN joueurs j ON j.id = a.joueur WHERE a.genre = ? AND a.cible = ? AND j.banni = 0 AND j.parties >= 5 AND j.cree <= ?').bind(genre, cible, maintenant() - Number(env.ANCIENNETE ?? 3 * 86400)).first()).n;
     if (n >= 3 && genre === 'map') await env.DB.prepare("UPDATE maps SET etat = 'cache' WHERE id = ? AND choix = 0").bind(cible).run();
     if (n >= 3 && genre === 'com') await env.DB.prepare('UPDATE coms SET cache = 1 WHERE id = ?').bind(cible).run();
     return {};

@@ -1,5 +1,6 @@
 // Comptes : pseudo et mot de passe, Discord ou Google, profil, amis, suppression.
 import { refuse, maintenant, hasard, sha, etirer, pareil, texte, pseudo, cle, couleur, entier, frein, source, grossier } from './outils.js';
+import { refaire } from './scores.js';
 
 const JOURS = 180 * 86400;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -113,17 +114,19 @@ export const routes = {
     if (corps.pseudo !== moi.pseudo) refuse('identifiants', 401);
     await frein(env, 'adieu|' + moi.id, 8, 3600);
     if (moi.passe && !pareil(await etirer(passe(corps.passe), moi.sel), moi.passe)) refuse('identifiants', 401);
-    const mes = (await env.DB.prepare('SELECT id, fichier FROM maps WHERE auteur = ?').bind(moi.id).all()).results;
-    for (const m of mes) if (m.fichier) await env.FICHIERS.delete(m.fichier);
+    const mes = (await env.DB.prepare('SELECT id, fichier, rev FROM maps WHERE auteur = ?').bind(moi.id).all()).results;
+    for (const m of mes) if (m.fichier) { await env.FICHIERS.delete(m.fichier); await env.FICHIERS.delete(`notes|${m.id}|${m.rev}`); }
     const q = (s) => env.DB.prepare(s).bind(moi.id);
+    const touches = (await q("SELECT DISTINCT s.joueur FROM scores s JOIN maps m ON m.auteur = ?1 AND s.carte LIKE 'c:' || m.id || '/%' WHERE s.joueur != ?1").all()).results.map((x) => x.joueur);
     await env.DB.batch([
       q('UPDATE maps SET aimes = aimes - 1 WHERE id IN (SELECT map FROM aimes WHERE joueur = ?)'), q('UPDATE maps SET coms = coms - 1 WHERE id IN (SELECT map FROM coms WHERE cache = 0 AND joueur = ?)'),
       q("DELETE FROM scores WHERE EXISTS (SELECT 1 FROM maps m WHERE m.auteur = ?1 AND scores.carte LIKE 'c:' || m.id || '/%')"),
       q('DELETE FROM coms WHERE map IN (SELECT id FROM maps WHERE auteur = ?)'), q('DELETE FROM aimes WHERE map IN (SELECT id FROM maps WHERE auteur = ?)'),
       q('DELETE FROM maps WHERE auteur = ?'), q('DELETE FROM aimes WHERE joueur = ?'), q('DELETE FROM coms WHERE joueur = ?'), q('DELETE FROM alertes WHERE joueur = ?'), q('DELETE FROM fiches WHERE joueur = ?'),
-      q('DELETE FROM scores WHERE joueur = ?'), q('DELETE FROM rejeux WHERE joueur = ?'), q('DELETE FROM defis WHERE joueur = ?'), q('DELETE FROM amis WHERE joueur = ?1 OR ami = ?1'),
+      q('DELETE FROM scores WHERE joueur = ?'), q('DELETE FROM anciens WHERE joueur = ?'), q('DELETE FROM rejeux WHERE joueur = ?'), q('DELETE FROM defis WHERE joueur = ?'), q('DELETE FROM amis WHERE joueur = ?1 OR ami = ?1'),
       q('DELETE FROM liens WHERE joueur = ?'), q('DELETE FROM sessions WHERE joueur = ?'), q('DELETE FROM joueurs WHERE id = ?'),
     ]);
+    if (touches.length) await refaire(env, touches);
     return {};
   },
   'POST /v1/ami': async ({ env, corps, moi }) => {

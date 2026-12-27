@@ -2,6 +2,8 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { ORIGINAUX } from '../src/originaux.js';
+import { CARTES } from '../src/cartes.js';
+import { partie, rejeu, fichierMap } from './aide.mjs';
 const U = process.argv[2] || 'http://127.0.0.1:8791';
 let bien = 0, mal = 0;
 const ok = (c, s, d) => { if (c) bien++; else { mal++; console.log('ECHEC', s, d === undefined ? '' : JSON.stringify(d).slice(0, 300)); } };
@@ -49,8 +51,12 @@ r = await post('/v1/passe', { ancien: mdp(3), passe: mdp(4) }, ana.jeton); ok(r.
 // maps
 const bob = await inscrire('Bob', 1), cyd = await inscrire('Cyd', 2), dan = await inscrire('Dan', 3);
 const mid = crypto.randomBytes(6).toString('hex');
-const fichier = Buffer.concat([Buffer.from('PK\x03\x04'), crypto.randomBytes(3_000_000)]);
-const fiche = (x = {}) => ({ id: mid, titre: 'Nuit ' + S, artiste: 'Moi', texte: 'Ma map\nà moi', droits: true, bpm: 128, duree: 90, c1: 'ff0000', c2: '00ff00', rev: 1800000010, taille: fichier.length, sha: sha(fichier), diffs: [{ nom: 'normal', notes: 100, max: 220, portes: 3, etoiles: 3.21, empreinte: 'a'.repeat(32) }], ...x });
+const notesDe = (n, pas, de = 1) => Array.from({ length: n }, (_, i) => [de + i * pas, i % 4, i % 10 === 5 ? pas * 0.8 : 0]);
+const empM = crypto.randomBytes(16).toString('hex'), carteM = { normal: { soleil: notesDe(200, 0.2), lune: [] } };
+const mapDe = (cartes, plus = {}) => ({ format: 1, bpm: 120, gates: [], order: Object.keys(cartes), charts: cartes, ...plus });
+const srcDe = (cartes) => ({ bpm: 120, portes: [], cartes });
+const fichier = fichierMap(mapDe(carteM, { dapres: 'Vieux Mappeur' }), crypto.randomBytes(3_000_000));
+const fiche = (x = {}) => ({ id: mid, titre: 'Nuit ' + S, artiste: 'Moi', texte: 'Ma map\nà moi', droits: true, bpm: 128, duree: 90, c1: 'ff0000', c2: '00ff00', rev: 1800000010, taille: fichier.length, sha: sha(fichier), diffs: [{ nom: 'normal', notes: 100, max: 220, portes: 3, etoiles: 14.9, empreinte: empM }], ...x });
 ok((await post('/v1/maps', fiche())).s === 401, 'publier sans compte');
 for (const [k, x] of [['droits', { droits: false }], ['trop_gros', { taille: 21 * 1024 * 1024 }], ['titre', { titre: '  ' }], ['valeur', { diffs: [] }], ['valeur', { bpm: 'x' }], ['valeur', { id: '../../x' }], ['texte_interdit', { texte: 'fdp' }], ['valeur', { diffs: [{ nom: 'a', notes: 1, etoiles: 99, empreinte: 'a'.repeat(32) }] }]]) ok((await post('/v1/maps', fiche(x), bob.jeton)).d.erreur === k, 'fiche refusée ' + k + JSON.stringify(x).slice(0, 40));
 ok((await api('PUT', `/v1/maps/${mid}/fichier`, { b: fichier, j: bob.jeton })).s === 410, 'fichier sans fiche');
@@ -59,6 +65,10 @@ ok((await api('GET', '/v1/maps/' + mid)).s === 404, 'invisible avant le fichier'
 ok((await api('PUT', `/v1/maps/${mid}/fichier`, { b: fichier.subarray(0, 1000), j: bob.jeton })).s === 400, 'fichier tronqué');
 ok((await api('PUT', `/v1/maps/${mid}/fichier`, { b: fichier, j: cyd.jeton })).s === 410, 'fichier par un autre');
 r = await api('PUT', `/v1/maps/${mid}/fichier`, { b: fichier, j: bob.jeton }); ok(r.s === 200 && r.d.map.mienne && r.d.map.titre === 'Nuit ' + S, 'publier', r.d);
+{ const d = r.d.map.diffs[0]; ok(d.etoiles > 1 && d.etoiles < 5 && d.notes === 200 && d.max === 220 && d.portes === 0 && r.d.map.dapres === 'Vieux Mappeur', 'étoiles calculées par le serveur, pas par l’auteur', r.d.map); }
+ok((await post('/v1/maps', fiche({ id: crypto.randomBytes(6).toString('hex') }), cyd.jeton)).d.erreur === 'copie', 'republier les notes d’un autre');
+{ const x = crypto.randomBytes(6).toString('hex'), b = crypto.randomBytes(5000); await post('/v1/maps', fiche({ id: x, taille: b.length, sha: sha(b), diffs: [{ nom: 'normal', notes: 9, max: 9, portes: 0, etoiles: 9, empreinte: crypto.randomBytes(16).toString('hex') }] }), bob.jeton);
+  ok((await api('PUT', `/v1/maps/${x}/fichier`, { b, j: bob.jeton })).d.erreur === 'abime' && (await api('GET', '/v1/maps/' + x)).s === 404, 'fichier qui n’est pas une map'); }
 r = await api('GET', `/v1/maps?q=nuit%20${S}`); ok(r.d.maps.length === 1 && r.d.maps[0].auteur.pseudo === 'Bob' + S && !r.d.maps[0].mienne, 'chercher', r.d);
 r = await api('GET', `/v1/maps?q=bob${S}`); ok(r.d.maps.length === 1, 'chercher par auteur');
 r = await api('GET', `/v1/maps?q=%25`); ok(r.d.maps.length === 0, 'caractère spécial');
@@ -78,23 +88,43 @@ ok((await api('DELETE', '/v1/commentaires/' + r.d.coms[0].id, { j: cyd.jeton }))
 
 // scores
 const [ck, co] = Object.entries(ORIGINAUX)[1];
-const jeu = (x = {}) => ({ carte: 'o:' + ck, empreinte: co.empreinte, comptes: [co.notes, 0, 0, 0], combo: co.notes, score: co.notes * 500, mods: [], vitesse: 100, rejeu: Buffer.alloc(300, 7).toString('base64'), ...x });
+const origine = (k, x = {}) => partie({ carte: 'o:' + k, src: CARTES[k.split('/')[0]], nom: k.split('/')[1], empreinte: ORIGINAUX[k].empreinte, ...x });
+const base = origine(ck), jeu = (x = {}) => ({ ...base, ...x });
+ok(base.comptes[0] === base.comptes.reduce((a, b) => a + b) && base.eclats === base.comptes[0], 'partie parfaite rejouée', base.comptes);
 r = await post('/v1/scores', jeu(), bob.jeton); ok(r.s === 200 && r.d.record && r.d.place >= 1 && r.d.points > 0, 'score', r.d);
 const pb = r.d.points;
-r = await post('/v1/scores', jeu({ score: 1000 }), bob.jeton); ok(!r.d.record && r.d.points === pb, 'moins bon score');
-for (const [k, x] of [['trop de points', { score: 1e9 }], ['trop peu de notes', { comptes: [3, 0, 0, 0], combo: 3 }], ['trop de notes', { comptes: [9000, 0, 0, 0] }], ['combo', { combo: 99999 }], ['mod', { mods: ['XX'] }], ['mod hérité', { mods: ['constructor'] }], ['vitesse', { vitesse: 500 }], ['carte', { carte: 'o:rien/normal' }], ['autre version', { empreinte: 'b'.repeat(32) }], ['négatif', { comptes: [-1, 200, 0, 0] }]]) ok((await post('/v1/scores', jeu(x), cyd.jeton)).s >= 400, 'score refusé : ' + k);
-r = await post('/v1/scores', { carte: `c:${mid}/normal`, empreinte: 'a'.repeat(32), comptes: [90, 10, 0, 5], combo: 60, score: 30000, mods: ['HD'], vitesse: 150 }, cyd.jeton); ok(r.s === 200 && r.d.valeur > 0, 'score sur une map', r.d);
+r = await post('/v1/scores', origine(ck, { ecart: 0.06 }), bob.jeton); ok(r.s === 200 && !r.d.record && r.d.points === pb, 'moins bon score');
+for (const [k, x] of [['trop de points', { score: 1e9 }], ['trop peu de notes', { comptes: [3, 0, 0, 0], combo: 3 }], ['trop de notes', { comptes: [9000, 0, 0, 0] }], ['combo', { combo: 99999 }], ['mod', { mods: ['XX'] }], ['mod hérité', { mods: ['constructor'] }], ['vitesse', { vitesse: 500 }], ['carte', { carte: 'o:rien/normal' }], ['autre version', { empreinte: 'b'.repeat(32) }], ['négatif', { comptes: [-1, 200, 0, 0] }], ['sans rejeu', { rejeu: '' }], ['faux rejeu', { rejeu: Buffer.alloc(300, 7).toString('base64') }], ['rejeu d’une autre partie', { rejeu: origine(ck, { rate: 3 }).rejeu }], ['rejeu d’une autre vitesse', { vitesse: 150 }], ['voies changées', { rejeu: rejeu({ perm: [1, 0, 2, 3], empreinte: co.empreinte, touches: [0, 1] }) }]]) ok((await post('/v1/scores', jeu(x), cyd.jeton)).s >= 400, 'score refusé : ' + k);
+const surMap = (x = {}) => partie({ carte: `c:${mid}/normal`, src: srcDe(carteM), nom: 'normal', empreinte: empM, ...x });
+r = await post('/v1/scores', surMap({ mods: ['HD'], vitesse: 150, ecart: 0.03, rate: 20 }), cyd.jeton); ok(r.s === 200 && r.d.valeur > 0 && r.d.rival === null, 'score sur une map', r.d);
+r = await post('/v1/scores', surMap(), dan.jeton); const aDan = r.d; r = await post('/v1/scores', surMap({ rate: 9 }), ana.jeton); ok(r.d.rival?.pseudo === 'Dan' + S || r.d.rival?.pseudo === 'Cyd' + S, 'rival juste devant', r.d);
+// côté Lune : plus dur, donc plus de pp
+{ const k = 'heure_doree/difficile', s1 = (await post('/v1/scores', origine(k), dan.jeton)).d, s2 = (await post('/v1/scores', origine(k, { lune: true }), ana.jeton)).d, s3 = (await post('/v1/scores', origine(k, { ecart: 0.04 }), cyd.jeton)).d;
+  ok(s2.valeur > s1.valeur * 1.8 && s1.valeur > s3.valeur * 1.05, 'la Lune et les ÉCLATS rapportent', [s1.valeur, s2.valeur, s3.valeur]); }
 r = await post('/v1/scores', { carte: 'i:' + 'c'.repeat(32), comptes: [90, 10, 0, 5], combo: 60, score: 30000, mods: [], vitesse: 100 }, cyd.jeton); ok(r.s === 200 && r.d.valeur === 0, 'score importé sans points', r.d);
 r = await api('GET', '/v1/scores?carte=' + encodeURIComponent('o:' + ck), { j: bob.jeton }); ok(r.d.mien && r.d.scores.some((x) => x.pseudo === 'Bob' + S), 'tableau', r.d);
 r = await api('GET', `/v1/rejeu?joueur=${bob.joueur.id}&carte=${encodeURIComponent('o:' + ck)}`); ok(r.s === 200 && r.d.donnees.length > 100, 'rejeu');
-for (const k of [0, 2, 3]) await post('/v1/scores', { ...jeu({ mods: k ? ['HD'] : [] }), carte: 'o:' + Object.keys(ORIGINAUX)[k], ...((o) => ({ empreinte: o.empreinte, comptes: [o.notes, 0, 0, 0], combo: o.notes, score: o.notes * 400 }))(Object.values(ORIGINAUX)[k]) }, bob.jeton);
+for (const k of [0, 2, 3]) await post('/v1/scores', origine(Object.keys(ORIGINAUX)[k], { mods: k ? ['HD'] : [] }), bob.jeton);
 r = await api('GET', '/v1/joueurs/' + bob.joueur.id); { const p = r.d.scores.map((x) => x.points).filter((x) => x > 0); ok(p.length === 4 && r.d.joueur.points === Math.round(p.reduce((a, x, i) => a + x * 0.95 ** i, 0) + (1250 / 3) * (1 - 0.995 ** p.length)) && r.d.joueur.bonus === Math.round((1250 / 3) * (1 - 0.995 ** 4)), 'pp dégressifs et bonus', [p, r.d.joueur]); }
 r = await api('GET', '/v1/classement'); const li = r.d.joueurs.map((x) => x.points); ok(li.every((x, i) => i === 0 || li[i - 1] >= x), 'classement trié');
 // amis et profils
 ok((await post('/v1/ami', { id: bob.joueur.id, oui: true }, cyd.jeton)).d.ami && (await post('/v1/ami', { id: cyd.joueur.id, oui: true }, cyd.jeton)).s === 404, 'amis');
 r = await api('GET', '/v1/classement?amis=1', { j: cyd.jeton }); ok(r.d.joueurs.length === 2, 'classement des amis', r.d);
 r = await api('GET', '/v1/joueurs/' + encodeURIComponent('bob' + S), { j: cyd.jeton }); ok(r.d.joueur.ami && r.d.joueur.maps === 1 && r.d.scores.length >= 1 && !('admin' in r.d.joueur), 'profil public', r.d);
+// nouvelles
+r = await api('GET', '/v1/nouvelles', { j: cyd.jeton }); ok(r.s === 200 && r.d.places.some((x) => x.pseudo === 'Dan' + S && x.titre === 'Nuit ' + S) && r.d.maps.some((m) => m.id === mid) && r.d.combien >= 1, 'places perdues et nouvelles maps', r.d);
+await post(`/v1/maps/${mid}/commentaire`, { texte: 'Encore !' }, dan.jeton); const nb = (await api('GET', '/v1/nouvelles', { j: bob.jeton })).d; ok(nb.coms.length === 2 && !nb.maps.length || nb.coms.some((c) => c.pseudo === 'Dan' + S), 'commentaires reçus', nb);
+await post('/v1/nouvelles', { quand: nb.quand + 5 }, bob.jeton); ok((await api('GET', '/v1/nouvelles', { j: bob.jeton })).d.coms.length === 0, 'nouvelles lues');
+// une map mise à jour : seules les cartes changées perdent leurs scores
+{ const pts = async (j) => (await api('GET', '/v1/joueurs/' + j.joueur.id)).d.joueur.points, avant = await pts(dan);
+  const envoi = async (cartes, rev, empreintes) => { const b = fichierMap(mapDe(cartes), crypto.randomBytes(2000)); await post('/v1/maps', fiche({ rev, taille: b.length, sha: sha(b), diffs: Object.keys(cartes).map((nom, i) => ({ nom, notes: 5, max: 5, portes: 0, etoiles: 1, empreinte: empreintes[i] })) }), bob.jeton); return api('PUT', `/v1/maps/${mid}/fichier`, { b, j: bob.jeton }); };
+  const e2 = crypto.randomBytes(16).toString('hex'), scoresM = async () => (await api('GET', '/v1/scores?carte=' + encodeURIComponent(`c:${mid}/normal`))).d.scores.length;
+  const nb1 = await scoresM(); await envoi({ ...carteM, dur: { soleil: notesDe(300, 0.1), lune: [] } }, 1800000020, [empM, e2]); ok(nb1 === 3 && (await scoresM()) === 3 && (await pts(dan)) === avant, 'ajouter une difficulté garde les scores', nb1);
+  await envoi({ normal: { soleil: notesDe(201, 0.2), lune: [] }, dur: { soleil: notesDe(300, 0.1), lune: [] } }, 1800000021, [empM, e2]); ok((await scoresM()) === 0 && (await pts(dan)) < avant, 'notes changées sous la même empreinte : scores archivés', [avant, await pts(dan)]); }
 // signalements
+for (const q of [ana, cyd, dan]) await post('/v1/alerte', { genre: 'map', cible: mid, raison: 'test' }, q.jeton);
+ok((await api('GET', '/v1/maps/' + mid)).s === 200, 'trois comptes neufs ne masquent rien');
+for (const q of [ana, cyd, dan]) for (let i = 0; i < 5; i++) await post('/v1/scores', origine('totalite/facile'), q.jeton);
 for (const q of [ana, cyd, dan]) await post('/v1/alerte', { genre: 'map', cible: mid, raison: 'test' }, q.jeton);
 ok((await api('GET', '/v1/maps/' + mid)).s === 404 && (await api('GET', '/v1/maps/' + mid, { j: bob.jeton })).d.map.etat === 'cache', 'masquée après trois signalements');
 ok((await post('/v1/maps', fiche({ rev: 1800000099 }), bob.jeton)).d.erreur === 'retiree', 'republier une map masquée');
