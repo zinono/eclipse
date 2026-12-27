@@ -150,6 +150,20 @@ func discord() -> void:
 	Game.opt.discord = 1
 	Reseau.adresse = "http://127.0.0.1:9"
 	var d = main.discord
+	if a[2] == "vrai":     # le Discord de ce PC, avec le vrai identifiant
+		main.show_menu()
+		Reseau.discord = JSON.parse_string(FileAccess.get_file_as_string("res://serveur.json")).discord
+		await wait(6.0)
+		print("menu : ", d.state)
+		main.start_song(0, 1)
+		await launched()
+		await wait(12.0)
+		print("partie : ", d.state)
+		check(d.state == "affiché", "statut affiché")
+		main.screen.finished = true
+		print("DISCORD ", "OK" if fails == 0 else "ECHEC")
+		get_tree().quit(fails)
+		return
 	d.pipes = [int(a[2])]
 	d.gap = 300
 	d.retry = 1500
@@ -158,7 +172,7 @@ func discord() -> void:
 	Reseau.discord = "123456789012345678"
 	await launched()
 	await wait(3.0)
-	check(d.state == "relié", "relié : %s" % d.state)
+	check(d.state in ["relié", "affiché"], "relié : %s" % d.state)
 	var seen := func() -> Array:
 		return Array(FileAccess.get_file_as_string(a[3]).split("\n", false)).map(func(l): return JSON.parse_string(l))
 	var got: Array = seen.call()
@@ -181,7 +195,7 @@ func discord() -> void:
 	check(d.state == "" and seen.call()[-1].has("ferme"), "statut coupé, canal fermé")
 	Game.opt.discord = 1
 	await wait(1.5)
-	check(d.state == "relié", "remis")
+	check(d.state in ["relié", "affiché"], "remis")
 	d.pipes = [int(a[2]) + 1]     # canal absent : rien ne doit rester derrière
 	Game.opt.discord = 0
 	await wait(1.0)

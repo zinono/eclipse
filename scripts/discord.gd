@@ -6,7 +6,7 @@ var id := ""                 # identifiant public de l'application Discord du je
 var pipes: Array = range(10)
 var gap := 4000              # ms entre deux envois : Discord en refuse davantage
 var retry := 20000           # ms entre deux recherches de Discord
-var state := ""              # "", "relié", "refusé" : pour les essais
+var state := ""              # "", "relié", "affiché", "erreur", "refusé" : pour les essais
 var thread: Thread
 var lock := Mutex.new()
 var quit := false
@@ -147,6 +147,10 @@ func _run(app: String) -> void:
 							if not ready:
 								ready = true
 								state = "relié"
+							elif body.get_string_from_utf8().contains('"evt":"ERROR"'):
+								state = "erreur"
+							elif state == "relié":
+								state = "affiché"
 						2:
 							state = "refusé"
 							f.close()
