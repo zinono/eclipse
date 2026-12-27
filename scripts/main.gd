@@ -71,6 +71,8 @@ var env: Environment
 var online := {}              # où l'on était dans l'espace en ligne
 var board := {}              # derniers scores en ligne demandés par une partie
 var menu_at := 8              # écran du menu où revenir : 8 accueil, 0 morceaux
+var panel_next := -1          # panneau du menu à rouvrir une seule fois
+var hush := -1.0              # 1 quand la musique du menu est coupée
 var last_menu := -1           # morceau à montrer en revenant au menu
 
 func _ready() -> void:
@@ -159,8 +161,15 @@ func play_sfx(n: String) -> void:
 	sfx[n].play()
 
 func apply_volumes() -> void:
-	AudioServer.set_bus_volume_db(1, linear_to_db(maxf(0.0001, pow(Game.opt.music / 10.0, 1.6))))
+	AudioServer.set_bus_volume_db(1, linear_to_db(maxf(0.0001, pow(Game.opt.music / 10.0, 1.6) * (1.0 - maxf(hush, 0.0)))))
 	AudioServer.set_bus_volume_db(2, linear_to_db(maxf(0.0001, pow(Game.opt.hits / 6.0, 1.6))))
+
+## Musique du menu coupée : le volume tombe après l'analyse du son, l'astre continue donc de battre.
+func _hush(dt: float) -> void:
+	var want := 1.0 if Game.opt.menu_music == 0 and (screen == null or (screen.has_method("quiet") and screen.quiet())) else 0.0
+	if hush != want:
+		hush = want if hush < 0.0 else move_toward(hush, want, dt * 5.0)
+		apply_volumes()
 
 func apply_fx() -> void:
 	env.glow_enabled = Game.opt.fx == 1
@@ -549,6 +558,29 @@ func test_level(st: Dictionary) -> void:
 		p.setup(i, Game.songs[i].order.find(st.n.cur))
 		return p)
 
+## Placement du HUD, sur une démo du premier morceau.
+func arrange_hud() -> void:
+	if busy:
+		return
+	if Game.held.is_empty():
+		Game.held = {"rate": Game.opt.rate, "mods": Game.opt.mods, "auto": Game.opt.auto}
+	Game.opt.rate = 100
+	Game.opt.mods = []
+	Game.opt.auto = true
+	Game.practice = 0
+	swap(func():
+		preview_id = -1
+		pending = false
+		cx_to = 0.5
+		_calm()
+		phase_to = 0.0
+		crown_to = 0.0
+		load_song(0)
+		var p := _new("res://scripts/play.gd")
+		p.arrange = true
+		p.setup(0, 1)
+		return p)
+
 func end_test(r: Dictionary, st: Dictionary) -> void:
 	if busy:
 		return
@@ -582,6 +614,7 @@ func _process(dt: float) -> void:
 	clock += dt
 	_poll_job()
 	_follow_speed(dt)
+	_hush(dt)
 	phase = lerpf(phase, phase_to, 1.0 - exp(-dt * 5.0))
 	crown = lerpf(crown, crown_to, 1.0 - exp(-dt * 6.0))
 	intensity = lerpf(intensity, intensity_to, 1.0 - exp(-dt * 2.0))

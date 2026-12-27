@@ -22,7 +22,7 @@ const SORTS := ["Titre", "Récents", "Difficulté", "BPM", "Record"]
 const ANGLAIS := preload("res://scripts/anglais.gd")
 const BAREME := 3            # version du calcul des scores
 
-var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "board": 1, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
+var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "menu_music": 1, "hud": {"0": {}, "1": {}}, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
 var song_offsets := {}
 var practice := 0
 var held := {}               # réglages mis de côté pendant un essai depuis l'éditeur
@@ -53,8 +53,15 @@ func _ready() -> void:
 					opt.mods.append("NF")
 				elif k == "mods" and d.opt[k] is Array:
 					opt.mods = d.opt[k].filter(func(x): return x != "AT")
+				elif k == "hud":
+					_read_hud(d.opt[k])
 				elif opt.has(k) and not opt[k] is Array:
 					opt[k] = str(d.opt[k]) if opt[k] is String else (bool(d.opt[k]) if opt[k] is bool else int(d.opt[k]))
+			if int(d.get("opt", {}).get("board", 1)) == 0:     # classement masqué dans la 2.3
+				for k in ["0", "1"]:
+					var q := hud_of("classement", int(k))
+					q[3] = 0
+					opt.hud[k]["classement"] = q
 			if not d.get("opt", {}).has("pitch_v"):
 				opt.pitch = PITCH_LINKED     # anciens réglages : le pitch suit désormais la vitesse
 			song_offsets = d.get("song_offsets", {})
@@ -299,6 +306,33 @@ func gives_pp(song: int, diff: int) -> bool:
 
 func star_of(song: int, diff: int) -> float:
 	return songs[song].stats[songs[song].order[diff]].star
+
+## Éléments du HUD : nom, taille, coin haut gauche en Spectacle puis en Lecture. Les tailles sont celles du texte à 100 %.
+const HUD := {
+	"score": ["Score", Vector2(400, 66), Vector2(1450, 60), Vector2(1450, 60)],
+	"precis": ["Précision et rang", Vector2(230, 42), Vector2(1620, 128), Vector2(1620, 128)],
+	"pp": ["pp", Vector2(230, 74), Vector2(1620, 172), Vector2(1620, 172)],
+	"mult": ["Multiplicateur", Vector2(160, 50), Vector2(1690, 246), Vector2(1690, 246)],
+	"titre": ["Titre", Vector2(640, 122), Vector2(70, 60), Vector2(70, 60)],
+	"combo": ["Combo", Vector2(320, 156), Vector2(800, 344), Vector2(280, 504)],
+	"message": ["Messages", Vector2(440, 84), Vector2(740, 166), Vector2(220, 380)],
+	"classement": ["Classement", Vector2(372, 218), Vector2(64, 712), Vector2(64, 712)],
+	"ecart": ["Barre d’écart", Vector2(300, 26), Vector2(810, 1053), Vector2(810, 1053)],
+}
+
+## Place d'un élément : [x, y, taille, visible], pour la piste donnée ou la piste en cours.
+func hud_of(id: String, track := -1) -> Array:
+	track = int(opt.track) if track < 0 else track
+	var d: Vector2 = HUD[id][2 + track]
+	return opt.hud[str(track)].get(id, [d.x, d.y, 1.0, 1]).duplicate()
+
+func _read_hud(d) -> void:
+	for k in ["0", "1"]:
+		var m = d.get(k) if d is Dictionary else null
+		for id in m if m is Dictionary else {}:
+			var q = m[id]
+			if HUD.has(id) and q is Array and q.size() == 4 and q.all(func(v): return (v is float or v is int) and is_finite(v)):
+				opt.hud[k][id] = [clampf(q[0], 0, 1900), clampf(q[1], 0, 1070), clampf(q[2], 0.5, 2.0), int(q[3] > 0)]
 
 func bpm_text(b: float) -> String:
 	return ("%.1f" % b).trim_suffix(".0").replace(".", dot())

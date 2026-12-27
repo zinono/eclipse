@@ -27,6 +27,9 @@ export function valeur(etoiles, precis, plein, mu) {
   if (precis < 70 || etoiles <= 0) return 0;
   return 12 * Math.pow(Math.min(etoiles, 12), 1.9) * Math.pow((precis - 60) / 40, 2) * Math.min(1.5, mu) * (plein ? 1.05 : 1);
 }
+/** Total d'un joueur, comme dans osu! : sa meilleure partie compte à 100 %, la suivante à 95 %, puis 90 %… plus un bonus pour chaque map jouée. */
+export const bonus = (n) => (1250 / 3) * (1 - Math.pow(0.995, Math.min(1000, n)));
+export const total = (points) => points.reduce((a, p, i) => a + p * Math.pow(0.95, i), 0) + bonus(points.length);
 const COL = 's.joueur, j.pseudo, j.c1, j.c2, j.embleme, j.titre, s.score, s.precis, s.combo, s.rang, s.mods, s.plein, s.rejeu, s.points, s.cree';
 
 export const routes = {
@@ -34,18 +37,18 @@ export const routes = {
     await frein(env, 'sco|' + moi.id, 120, 3600);
     const c = await carte(env, corps.carte);
     const n = Array.isArray(corps.comptes) && corps.comptes.length === 4 ? corps.comptes.map((x) => entier(x, 0, 60000)) : refuse('valeur');
-    const total = n[0] + n[1] + n[2] + n[3];
-    if (total < 1) refuse('valeur');
+    const frappes = n[0] + n[1] + n[2] + n[3];
+    if (frappes < 1) refuse('valeur');
     const mods = Array.isArray(corps.mods) && corps.mods.length < 9 && corps.mods.every((m) => Object.hasOwn(MODS, m)) ? [...new Set(corps.mods)] : refuse('valeur');
     const vitesse = entier(corps.vitesse, 70, 150), mu = multi(mods, vitesse);
     // tout ce qui peut être recalculé l'est ; le reste doit rester possible
-    const precis = Math.round((10000 * (n[0] + n[1] * 0.7 + n[2] * 0.35)) / total) / 100;
-    const combo = entier(corps.combo, 0, total);
+    const precis = Math.round((10000 * (n[0] + n[1] * 0.7 + n[2] * 0.35)) / frappes) / 100;
+    const combo = entier(corps.combo, 0, frappes);
     if (c.empreinte && corps.empreinte !== c.empreinte) refuse('autre_version', 409);
-    if (c.notes && (total < c.notes * 0.55 || total > c.max)) refuse('incoherent');
+    if (c.notes && (frappes < c.notes * 0.55 || frappes > c.max)) refuse('incoherent');
     const score = entier(corps.score, 0, (n[0] * 300 + n[1] * 200 + n[2] * 100) * 10 * mu + 14000 * 10 * mu * 40);
     if (score > (n[0] * 300 + n[1] * 200 + n[2] * 100) * 10 * mu + (c.portes ?? 60) * 13000 * mu) refuse('incoherent');
-    const plein = n[3] === 0 && combo === total ? 1 : 0;
+    const plein = n[3] === 0 && combo === frappes ? 1 : 0;
     const pts = valeur(c.etoiles * Math.pow(vitesse / 100, 0.92), precis, plein, multi(mods, 100));
     const txt = [...(vitesse !== 100 ? [vitesse === 150 ? 'DT' : vitesse === 75 ? 'HT' : (vitesse / 100).toFixed(2) + 'x'] : []), ...mods].join(' ');
     const t = maintenant();
@@ -60,8 +63,8 @@ export const routes = {
     } else if (pts > avant.points) q.push(env.DB.prepare('UPDATE scores SET points = ? WHERE joueur = ? AND carte = ?').bind(pts, moi.id, corps.carte));
     if (c.map) q.push(env.DB.prepare('UPDATE maps SET jouees = jouees + 1 WHERE id = ?').bind(c.map));
     if (q.length) await env.DB.batch(q);
-    const p = (await env.DB.prepare('SELECT points FROM scores WHERE joueur = ? AND points > 0 ORDER BY points DESC LIMIT 100').bind(moi.id).all()).results;
-    const somme = p.reduce((a, x, i) => a + x.points * Math.pow(0.95, i), 0);
+    const p = (await env.DB.prepare('SELECT points FROM scores WHERE joueur = ? AND points > 0 ORDER BY points DESC LIMIT 1000').bind(moi.id).all()).results;
+    const somme = total(p.map((x) => x.points));
     await env.DB.prepare('UPDATE joueurs SET points = ?, parties = parties + 1, vu = ? WHERE id = ?').bind(somme, t, moi.id).run();
     const place = (await env.DB.prepare('SELECT COUNT(*) + 1 n FROM scores WHERE carte = ? AND score > ?').bind(corps.carte, mieux ? score : avant.score).first()).n;
     return { record: mieux, place, points: Math.round(somme), gain: Math.round(somme - moi.points), valeur: Math.round(pts) };
@@ -90,13 +93,14 @@ export const routes = {
   'GET /v1/joueurs/:': async ({ env, arg, moi }) => {
     const j = await env.DB.prepare('SELECT * FROM joueurs WHERE (id = ?1 OR cle = ?2) AND banni = 0').bind(arg, simple(arg)).first();
     if (!j) refuse('introuvable', 404);
-    const [s, m, a, p] = await env.DB.batch([
+    const [s, m, a, p, b] = await env.DB.batch([
       env.DB.prepare('SELECT carte, score, precis, rang, mods, plein, points, rejeu FROM scores WHERE joueur = ? ORDER BY points DESC, score DESC LIMIT 8').bind(j.id),
       env.DB.prepare("SELECT COUNT(*) n, COALESCE(SUM(aimes),0) aimes FROM maps WHERE auteur = ? AND etat = 'publie'").bind(j.id),
       env.DB.prepare('SELECT 1 x FROM amis WHERE joueur = ? AND ami = ?').bind(moi?.id ?? '', j.id),
       env.DB.prepare('SELECT COUNT(*) + 1 n FROM joueurs WHERE banni = 0 AND points > ?').bind(j.points),
+      env.DB.prepare('SELECT COUNT(*) n FROM scores WHERE joueur = ? AND points > 0').bind(j.id),
     ]);
     const { admin, ...vu } = profil(j);
-    return { joueur: { ...vu, place: j.points > 0 ? p.results[0].n : 0, maps: m.results[0].n, aimes: m.results[0].aimes, ami: a.results.length > 0 }, scores: s.results };
+    return { joueur: { ...vu, place: j.points > 0 ? p.results[0].n : 0, maps: m.results[0].n, aimes: m.results[0].aimes, ami: a.results.length > 0, bonus: Math.round(bonus(b.results[0].n)) }, scores: s.results };
   },
 };

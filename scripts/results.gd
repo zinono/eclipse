@@ -121,12 +121,12 @@ func _draw() -> void:
 		tx(Game.bold, 1830, 590, net_won, 28, GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
 	if not r.dead and not r.practice and not r.auto and r.rejeu == "":
 		var y := 548.0 if net == "" else 652.0
-		if Game.gives_pp(r.song, r.diff):
+		if Game.star_of(r.song, r.diff) > 0.0:
 			var n: int = r.counts[0] + r.counts[1] + r.counts[2] + r.counts[3]
 			var v := Game.pp(Game.star_of(r.song, r.diff), snappedf(r.acc, 0.01), r.counts[3] == 0 and r.combo == n, r.modlist, r.rate)
 			pair(1340, 1830, y, Game.t("Cette partie"), "%d pp" % roundi(v * k), true, 44)
-		else:
-			tx(Game.light, 1340, y, Game.t("Carte importée : pas de pp"), 26, fade(CHALK, 0.7))
+			if not Game.gives_pp(r.song, r.diff):
+				tx(Game.light, 1830, y + 34, Game.t("carte importée, hors classement"), 24, fade(CHALK, 0.75), HORIZONTAL_ALIGNMENT_RIGHT)
 	_side(false)
 	if not prog.is_empty():
 		var l: Array = PRO.level(Game.prog.xp)

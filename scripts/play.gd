@@ -166,6 +166,8 @@ func setup(i: int, d: int) -> void:
 	charge = clampf(400.0 / total, 0.15, 2.6)
 	heal = clampf(420.0 / total, 0.2, 1.0)
 	first_note = c0[0][0] if not c0.is_empty() else 0.0
+	if arrange:
+		_jump(maxf(0.0, first_note - 1.0))
 	if not essai.is_empty():
 		nofail = true
 		if essai.now > 1.0:
@@ -314,12 +316,20 @@ func _ready() -> void:
 		pa.play = self
 		pa.main = main
 		add_child(pa)
+		if arrange:
+			var h: Node2D = load("res://scripts/hud_edit.gd").new()
+			h.play = self
+			h.main = main
+			add_child(h)
 
 # ------------------------------------------------ classement et points en direct
 const BOARD_ROWS := 5
 var rivals: Array = []       # [{nom, score}] à battre
 var board_y := {}            # place affichée de chacun, pour les dépassements en douceur
-var counts_pp := false
+var arrange := false         # démo sur laquelle on place le HUD
+var shown_pp := 0.0
+var pp_part := 0.0           # part de la carte déjà jouée
+var pp_t := -9.0
 var star := 0.0
 
 ## Une vraie partie, pas une démo, un essai, un entraînement ni une partie revue.
@@ -327,9 +337,12 @@ func ranked() -> bool:
 	return not auto and practice == 0 and rejeu.is_empty() and essai.is_empty()
 
 func _load_board() -> void:
-	counts_pp = ranked() and Game.gives_pp(song_i, diff)
 	star = Game.star_of(song_i, diff)
-	if not ranked() or Game.opt.board == 0:
+	if arrange:
+		for q in [["Astre", 60000], ["Nova", 31000], ["Kiwi", 14000], ["Milo", 5200], ["Vega", 1800]]:
+			rivals.append({"nom": q[0], "score": q[1]})
+		return
+	if not ranked() or Game.hud_of("classement")[3] == 0:
 		return
 	_rivals([], 0)
 	var key: String = Reseau.carte(song_i, diff)
@@ -354,8 +367,48 @@ func _rivals(items: Array, mine: int) -> void:
 		rivals.append({"nom": Game.t("Ton record"), "score": mine})
 	rivals.sort_custom(func(a, c): return a.score > c.score)
 
+## Part de la partie déjà jugée, sur le chemin suivi. Une tenue compte deux fois : au départ et au lâcher.
+func _part() -> float:
+	var left := 0
+	var now := _seg(t)
+	for s in range(now, segs.size()):
+		var w := [0, 0]
+		for k in 2:
+			for n in segs[s][k]:
+				if n.state == 0:
+					w[k] += 2 if n.dur > 0.0 else 1
+				elif n.state == 1:
+					w[k] += 1
+		left += w[side] if s == now else maxi(w[0], w[1])     # plus loin, le côté le plus fourni : changer de côté ne fait jamais baisser les pp
+	return float(total_hits) / maxi(1, total_hits + left)
+
+## pp gagnés jusqu'ici : ceux de la partie entière à cette précision, au prorata de ce qui est joué. Le total final est exact.
+func live_pp() -> float:
+	if total_hits == 0:
+		return 0.0
+	var ac: float = 100.0 * (counts[0] + counts[1] * 0.7 + counts[2] * 0.35) / total_hits
+	return Game.pp(star, ac, counts[3] == 0 and max_combo == total_hits, Game.opt.mods, Game.opt.rate) * pp_part
+
+var _base := Transform2D()
+var _mid := 0.0              # milieu de l'élément en cours, à l'écran
+## Prépare le dessin d'un élément du HUD à sa place. Faux s'il est masqué.
+func _slot(id: String) -> bool:
+	var q := Game.hud_of(id)
+	if q[3] == 0:
+		return false
+	hud.draw_set_transform_matrix(_base * Transform2D(0.0, Vector2(q[2], q[2]), 0.0, Vector2(q[0], q[1])))
+	_mid = q[0] + Game.HUD[id][1].x * q[2] / 2.0
+	return true
+
+## Côté où s'appuie le texte : vers le bord de l'écran le plus proche.
+func _lean() -> int:
+	return HORIZONTAL_ALIGNMENT_LEFT if _mid < 700.0 else HORIZONTAL_ALIGNMENT_RIGHT if _mid > 1220.0 else HORIZONTAL_ALIGNMENT_CENTER
+
+func _edge(w: float) -> float:
+	return [0.0, w / 2.0, w][_lean()]
+
 func _draw_board(ink: Color) -> void:
-	if rivals.is_empty() or not ranked() or Game.opt.board == 0:
+	if rivals.is_empty() or not (ranked() or arrange) or not _slot("classement"):
 		return
 	var me := 0
 	while me < rivals.size() and rivals[me].score > score:
@@ -374,13 +427,13 @@ func _draw_board(ink: Color) -> void:
 		var id: String = "" if mine else x.nom
 		var y: float = lerpf(board_y.get(id, float(k)), float(k), 0.16)
 		seen_now[id] = y
-		y = 742.0 + y * 44.0
+		y = 29.0 + y * 44.0
 		var c := ink if mine or i < me else _a(ink, 0.6)
-		_pill(hud, Rect2(64, y - 29, 372, 40), _a(accent(), 0.34) if mine else Color(0.02, 0.02, 0.05, 0.64))
+		_pill(hud, Rect2(0, y - 29, 372, 40), _a(accent(), 0.34) if mine else Color(0.02, 0.02, 0.05, 0.64))
 		var f: Font = Game.bold if mine else Game.light
-		_text(hud, Game.bold, Vector2(108, y), str(i + 1), 24, Color("ffd166") if i == 0 else c, HORIZONTAL_ALIGNMENT_RIGHT)
-		_text(hud, f, Vector2(124, y), Game.fit(f, Game.t("Toi") if mine else x.nom, 24, 170), 24, c, HORIZONTAL_ALIGNMENT_LEFT)
-		_text(hud, f, Vector2(418, y), Game.thousands(roundi(shown_score) if mine else x.score), 24, c, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(hud, Game.bold, Vector2(44, y), str(i + 1), 24, Color("ffd166") if i == 0 else c, HORIZONTAL_ALIGNMENT_RIGHT)
+		_text(hud, f, Vector2(60, y), Game.fit(f, Game.t("Toi") if mine else x.nom, 24, 170), 24, c, HORIZONTAL_ALIGNMENT_LEFT)
+		_text(hud, f, Vector2(354, y), Game.thousands(roundi(shown_score) if mine else x.score), 24, c, HORIZONTAL_ALIGNMENT_RIGHT)
 	board_y = seen_now
 
 func crowned() -> bool:
@@ -810,11 +863,13 @@ func _finish() -> void:
 	finished = true
 	if not essai.is_empty():
 		main.end_test(result(), essai)
+	elif arrange:
+		main.arrange_hud()
 	elif not simulated:
 		main.show_results(result())
 
 func _input(e: InputEvent) -> void:
-	if not (e is InputEventKey) or e.echo or finished:
+	if not (e is InputEventKey) or e.echo or finished or arrange:
 		return
 	var k: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
 	if k == KEY_BACKSPACE and not Game.opt.binds.has(k):
@@ -1358,55 +1413,69 @@ func _plate(c: Vector2, r: Vector2) -> void:
 	RenderingServer.canvas_item_add_triangle_array(hud.get_canvas_item(), idx, pts, cols)
 
 func _hud() -> void:
-	hud.draw_set_transform_matrix(get_transform().affine_inverse())
+	_base = get_transform().affine_inverse()
 	var ink := Color("fff4e6").lerp(Color("eafcff"), main.phase)
-	_text(hud, Game.bold, Vector2(1850, 116), Game.thousands(roundi(shown_score)), 68, ink, HORIZONTAL_ALIGNMENT_RIGHT)
-	var ac: float = 100.0 * (counts[0] + counts[1] * 0.7 + counts[2] * 0.35) / maxi(1, total_hits)
-	var at_s: String = (Game.t("%.2f %%") % ac).replace(".", Game.dot()) if total_hits > 0 else Game.t("100 %")
-	_text(hud, Game.light, Vector2(1850, 158), at_s, 30, _a(ink, 0.75), HORIZONTAL_ALIGNMENT_RIGHT)
-	# rang en cours, puis ce que vaudrait la partie en finissant à cette précision
-	var hx := 1850.0 - Game.light.get_string_size(at_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x - 18.0
-	var rk := Game.rank_of(ac) if total_hits > 0 else "S"
-	if counts_pp:
-		var ps := "%d pp" % roundi(Game.pp(star, ac if total_hits > 0 else 100.0, counts[3] == 0 and holds_broken == 0, Game.opt.mods, Game.opt.rate))
-		_text(hud, Game.bold, Vector2(hx, 158), ps, 30, ink, HORIZONTAL_ALIGNMENT_RIGHT)
-		hx -= Game.bold.get_string_size(ps, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 18.0
-	_text(hud, Game.bold, Vector2(hx, 158), rk, 34, Game.rank_color(rk), HORIZONTAL_ALIGNMENT_RIGHT)
+	if _slot("score"):
+		_text(hud, Game.bold, Vector2(_edge(400), 56), Game.thousands(roundi(shown_score)), 68, ink, _lean())
+	if _slot("precis"):
+		var ac: float = 100.0 * (counts[0] + counts[1] * 0.7 + counts[2] * 0.35) / maxi(1, total_hits)
+		var at_s: String = (Game.t("%.2f %%") % ac).replace(".", Game.dot()) if total_hits > 0 else Game.t("100 %")
+		var rk := Game.rank_of(ac) if total_hits > 0 else "S"
+		var wa := Game.light.get_string_size(at_s, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+		var wr := Game.bold.get_string_size(rk, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x + 16.0
+		var x0: float = (230.0 - wa - wr) * [0.0, 0.5, 1.0][_lean()]
+		_text(hud, Game.bold, Vector2(x0, 31), rk, 34, Game.rank_color(rk), HORIZONTAL_ALIGNMENT_LEFT)
+		_text(hud, Game.light, Vector2(x0 + wr, 30), at_s, 30, _a(ink, 0.75), HORIZONTAL_ALIGNMENT_LEFT)
+	if star > 0.0 and practice == 0 and essai.is_empty() and _slot("pp"):
+		if real - pp_t > 0.2 or real < pp_t:
+			pp_t = real
+			pp_part = _part()
+		shown_pp = lerpf(shown_pp, live_pp(), 0.12)
+		var counted := Game.gives_pp(song_i, diff)
+		_text(hud, Game.bold, Vector2(_edge(230), 42), "%d pp" % roundi(shown_pp), 46, ink, _lean())
+		if not counted:
+			_text(hud, Game.light, Vector2(_edge(230), 66), Game.t("hors classement"), 20, _a(ink, 0.7), _lean())
 	_draw_board(ink)
 	var mu := side_mult() * (2.0 if crowned() else 1.0)
-	if mu > 1.0:
-		_text(hud, Game.bold, Vector2(1850, 212), "×" + ("%.1f" % mu).replace(".0", "").replace(".", Game.dot()), 44, accent(), HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(hud, Game.bold, Vector2(70, 100), Game.fit(Game.bold, song.title, 40, 640), 40, ink, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Essai, Échap pour revenir") if not essai.is_empty() else "") + (Game.t("   Démo") if auto else "") + (Game.t("   Partie de %s") % rejeu.nom if not rejeu.is_empty() else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	if (mu > 1.0 or arrange) and _slot("mult"):
+		_text(hud, Game.bold, Vector2(_edge(160), 40), "×" + ("%.1f" % mu).replace(".0", "").replace(".", Game.dot()), 44, accent(), _lean())
+	if _slot("titre"):
+		var ln := _lean()
+		_text(hud, Game.bold, Vector2(_edge(640), 40), Game.fit(Game.bold, song.title, 40, 640), 40, ink, ln)
+		_text(hud, Game.light, Vector2(_edge(640), 78), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Essai, Échap pour revenir") if not essai.is_empty() else "") + (Game.t("   Démo") if auto and not arrange else "") + (Game.t("   Partie de %s") % rejeu.nom if not rejeu.is_empty() else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), ln)
+		var mt := Game.mods_text()
+		if mt != "":
+			_text(hud, Game.bold, Vector2(_edge(640), 116), "%s   ×%s" % [mt, ("%.2f" % mod_mult).replace(".", Game.dot())], 26, accent(), ln)
+	hud.draw_set_transform_matrix(_base)
 	hud.draw_rect(Rect2(0, 0, 1920, 5), _a(Color.WHITE, 0.08))
 	hud.draw_rect(Rect2(0, 0, 1920 * clampf(t / song.duration, 0, 1), 5), accent())
 	_text(hud, Game.light, Vector2(EDGE - 12 if flat else 640.0, 970 if flat else 985), Game.t("Vie"), 24, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(hud, Game.bold if gauge >= 100 else Game.light, Vector2(EDGE + LW * 4 + 12 if flat else 1280.0, 970 if flat else 985), Game.key_label(5) + Game.t(" : Couronne !") if gauge >= 100 else Game.t("Couronne"), 24, Color("ffd166") if gauge >= 100 else _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
-	var mt := Game.mods_text()
-	if mt != "":
-		_text(hud, Game.bold, Vector2(70, 176), "%s   ×%s" % [mt, ("%.2f" % mod_mult).replace(".", Game.dot())], 26, accent(), HORIZONTAL_ALIGNMENT_LEFT)
 	# combo et jugement : hors du chemin des notes, sur un fond sombre
-	var at := Vector2(440, 600) if flat else Vector2(960, 440)
+	var at := Vector2(160, 96)
+	var seen := _slot("combo")
 	var ja := (t - judge_t) / rate
 	if paused:
 		ja = 9.0
-	if not flat and not paused and (combo >= 5 or (ja < 0.45 and total_hits > 0)):
+	if seen and not flat and not paused and (combo >= 5 or (ja < 0.45 and total_hits > 0)):
 		_plate(at + Vector2(0, 6), Vector2(230, 105))
-	if combo >= 5 and not paused:
+	if seen and combo >= 5 and not paused:
 		_text(hud, Game.bold, at, str(combo), int(108 + 10 * combo_pop if flat else 84 + 14 * combo_pop + 20 * main.heat), _a(ink.lerp(accent(), 0.5 * main.heat), 0.95))
-	if ja < 0.45 and total_hits > 0:
+	if seen and ja < 0.45 and total_hits > 0:
 		var c: Color = [Color("ffd166"), accent().lerp(Color.WHITE, 0.3), ink, Color("ff6a78")][judge]
 		_text(hud, Game.bold, at + Vector2(0, 48 - 8 * exp(-ja * 18.0)), Game.t(NAMES[judge]), 36, _a(c, 1.0 - smoothstep(0.25, 0.45, ja)))
 	# barre d'écart : tôt à gauche, tard à droite
-	var ex := 960.0
-	var ey := 1066.0
-	hud.draw_rect(Rect2(ex - 150, ey - 2, 300, 4), Color(0, 0, 0, 0.55))
-	hud.draw_rect(Rect2(ex - 50, ey - 2, 100, 4), _a(accent(), 0.45))
-	hud.draw_rect(Rect2(ex - 1.5, ey - 11, 3, 22), _a(ink, 0.9))
-	for q in errs:
-		var f: float = 1.0 - (real - q[1]) / 4.0
-		if f > 0.0:
-			hud.draw_rect(Rect2(ex + clampf(q[0] / 0.135, -1.0, 1.0) * 150.0 - 1.5, ey - 8, 3, 16), _a([Color("ffd166"), accent(), Color("ff6a78")][q[2]], f * 0.9))
+	if _slot("ecart"):
+		var ex := 150.0
+		var ey := 13.0
+		hud.draw_rect(Rect2(ex - 150, ey - 2, 300, 4), Color(0, 0, 0, 0.55))
+		hud.draw_rect(Rect2(ex - 50, ey - 2, 100, 4), _a(accent(), 0.45))
+		hud.draw_rect(Rect2(ex - 1.5, ey - 11, 3, 22), _a(ink, 0.9))
+		for q in errs:
+			var f: float = 1.0 - (real - q[1]) / 4.0
+			if f > 0.0:
+				hud.draw_rect(Rect2(ex + clampf(q[0] / 0.135, -1.0, 1.0) * 150.0 - 1.5, ey - 8, 3, 16), _a([Color("ffd166"), accent(), Color("ff6a78")][q[2]], f * 0.9))
+	hud.draw_set_transform_matrix(_base)
 	if retry > 0.08 and not finished:
 		_plate(Vector2(960, 640), Vector2(420, 110))
 		_text(hud, Game.bold, Vector2(960, 650), Game.t("Recommencer"), 48, ink)
@@ -1414,19 +1483,23 @@ func _hud() -> void:
 	elif can_skip():
 		_text(hud, Game.bold, Vector2(960, 640), Game.key_label(4) + Game.t(" : passer l’intro"), 34, _a(ink, 0.85))
 	var ma := real - msg_t
-	if ma < 1.5 and msg != "":
+	if arrange and (ma > 1.0 or msg == ""):
+		msg = Game.t("Message")
+		ma = 0.6
+	if ma < 1.5 and msg != "" and _slot("message"):
 		var al := minf(ma * 9.0, 1.0) * (1.0 - smoothstep(1.0, 1.5, ma))
 		var big := msg == "DROP" or msg.begins_with(Game.t("COURONNE"))
 		var sz := int((120.0 if big else 64.0) * (1.0 + 0.9 * exp(-ma * 14.0)))
-		var mp := Vector2(960, 236)
+		var mp := Vector2(220, 70)
 		if flat:     # jamais par-dessus les notes
 			sz = 64 if big else 44
-			mp = Vector2(440, 440)
+			mp = Vector2(220, 60)
 			sz = mini(sz, int(sz * 430.0 / maxf(1.0, Game.bold.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x)))
 		var off := 22.0 * exp(-ma * 7.0) + (3.0 if big else 0.0)
 		_text(hud, Game.bold, mp - Vector2(off, 0), msg, sz, _a(main.ca, al * 0.6))
 		_text(hud, Game.bold, mp + Vector2(off, 0), msg, sz, _a(main.cb, al * 0.6))
 		_text(hud, Game.bold, mp, msg, sz, _a(ink, al))
+		hud.draw_set_transform_matrix(_base)
 	if t < 0.0 and practice == 0:
 		_text(hud, Game.light, Vector2(960, 600), Game.t("Joue avec   %s  %s  %s  %s") % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], 34, ink)
 		_text(hud, Game.light, Vector2(960, 1026 if flat else 646), Game.t("Carte de %s") % song.mapper if guided and song.mapper != "" else ("" if guided else Game.key_label(4) + (Game.t(" : partir côté Lune") if side == 0 else Game.t(" : partir côté Soleil")) + Game.t(". La Lune multiplie puis s’éteint, le Soleil la recharge")), 28, _a(ink, 0.8))

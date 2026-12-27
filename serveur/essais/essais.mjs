@@ -87,6 +87,8 @@ r = await post('/v1/scores', { carte: `c:${mid}/normal`, empreinte: 'a'.repeat(3
 r = await post('/v1/scores', { carte: 'i:' + 'c'.repeat(32), comptes: [90, 10, 0, 5], combo: 60, score: 30000, mods: [], vitesse: 100 }, cyd.jeton); ok(r.s === 200 && r.d.valeur === 0, 'score importé sans points', r.d);
 r = await api('GET', '/v1/scores?carte=' + encodeURIComponent('o:' + ck), { j: bob.jeton }); ok(r.d.mien && r.d.scores.some((x) => x.pseudo === 'Bob' + S), 'tableau', r.d);
 r = await api('GET', `/v1/rejeu?joueur=${bob.joueur.id}&carte=${encodeURIComponent('o:' + ck)}`); ok(r.s === 200 && r.d.donnees.length > 100, 'rejeu');
+for (const k of [0, 2, 3]) await post('/v1/scores', { ...jeu({ mods: k ? ['HD'] : [] }), carte: 'o:' + Object.keys(ORIGINAUX)[k], ...((o) => ({ empreinte: o.empreinte, comptes: [o.notes, 0, 0, 0], combo: o.notes, score: o.notes * 400 }))(Object.values(ORIGINAUX)[k]) }, bob.jeton);
+r = await api('GET', '/v1/joueurs/' + bob.joueur.id); { const p = r.d.scores.map((x) => x.points).filter((x) => x > 0); ok(p.length === 4 && r.d.joueur.points === Math.round(p.reduce((a, x, i) => a + x * 0.95 ** i, 0) + (1250 / 3) * (1 - 0.995 ** p.length)) && r.d.joueur.bonus === Math.round((1250 / 3) * (1 - 0.995 ** 4)), 'pp dégressifs et bonus', [p, r.d.joueur]); }
 r = await api('GET', '/v1/classement'); const li = r.d.joueurs.map((x) => x.points); ok(li.every((x, i) => i === 0 || li[i - 1] >= x), 'classement trié');
 // amis et profils
 ok((await post('/v1/ami', { id: bob.joueur.id, oui: true }, cyd.jeton)).d.ami && (await post('/v1/ami', { id: cyd.joueur.id, oui: true }, cyd.jeton)).s === 404, 'amis');

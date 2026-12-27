@@ -20,7 +20,133 @@ func make(i: int, d: int) -> Node2D:
 	p.setup(i, d)
 	return p
 
+## HUD placé à la main, pp en direct, musique du menu coupée. Avec `--shots <dossier> <langue> hud`, prend aussi des images.
+func hud(dir := false) -> void:
+	Reseau.adresse = "http://127.0.0.1:9"
+	Game.opt.hud = {"0": {}, "1": {}}
+	Game.opt.menu_music = 1
+	main.menu_at = 8
+	var tr: int = Game.opt.track
+	# le compteur monte jusqu'aux pp exacts de la partie, avec ou sans erreurs, des deux côtés
+	for i in 3:
+		for bad in 2:
+			var p = make(i, 1 + bad)
+			p.auto = true
+			p.star = Game.star_of(i, 1 + bad)
+			var low := false
+			var before := 0.0
+			var n := 0
+			while p.t < p.song.duration:
+				p.t += 1.0 / 60.0
+				p.tick(1.0 / 60.0)
+				n += 1
+				if n % 60 == 0:
+					if bad == 1 and p.total_hits > 20 and n % 600 == 0:
+						p.counts[3] += 1
+						p.total_hits += 1
+					p.pp_part = p._part()
+					var v: float = p.live_pp()
+					low = low or (bad == 0 and v < before - 0.6)
+					before = v
+			p.pp_part = p._part()
+			var r: Dictionary = p.result()
+			var nn: int = r.counts[0] + r.counts[1] + r.counts[2] + r.counts[3]
+			var want := Game.pp(p.star, r.acc, r.counts[3] == 0 and r.combo == nn, [], 100)
+			check(absf(p.live_pp() - want) < 0.01 and want > 1.0 and not low, "pp en direct %d/%d : %.2f au lieu de %.2f" % [i, bad, p.live_pp(), want])
+			p.free()
+	for k in 2:
+		Game.opt.track = k
+		main.apply_fx()
+		main.arrange_hud()
+		await launched()
+		await wait(4.0)
+		var p = main.screen
+		var h = null
+		for c in p.get_children():
+			if c.has_method("other_track"):
+				h = c
+		check(p.arrange and h != null and p.auto and not p.dead, "démo du HUD")
+		if dir:
+			h.over = "combo"
+			await wait(0.1)
+			await snap("h_defaut_%d" % k)
+		for id in Game.HUD:
+			check(Rect2(0, 0, 1920, 1080).encloses(h.box(id)), id + " dans l'écran")
+			check(h.at(h.box(id).get_center()) == id, id + " attrapable")
+			h.drag(id, Vector2(5000, -900))
+			check(Rect2(0, 0, 1920, 1080).encloses(h.box(id)), id + " retenu au bord")
+			h.reset()
+		h.drag("score", Vector2(957 - 200, 300))
+		check(Game.hud_of("score")[0] == 760.0, "aimanté au milieu")
+		h.drag("score", Vector2(75, 215))
+		h.drag("precis", Vector2(76, 285))
+		h.drag("pp", Vector2(1400, 540))
+		for z in 12:
+			h.size_by("pp", 0.05)
+		check(absf(Game.hud_of("pp")[2] - 1.6) < 0.001, "taille %s" % [Game.hud_of("pp")])
+		h.flip("titre")
+		check(Game.hud_of("titre")[3] == 0, "masqué")
+		Game.save()
+		var sv = JSON.parse_string(FileAccess.get_file_as_string(Game.SAVE))
+		check(sv.opt.auto == false, "la démo n'est pas retenue")
+		var kept: Array = Game.hud_of("pp")
+		Game.opt.hud = {"0": {}, "1": {}}
+		Game._read_hud(sv.opt.hud)
+		check(Game.hud_of("pp") == kept and Game.hud_of("titre")[3] == 0 and Game.hud_of("combo")[3] == 1, "place relue")
+		if dir:
+			h.over = "pp"
+			await wait(0.1)
+			await snap("h_perso_%d" % k)
+	Game.opt.hud = {"0": {}, "1": {}}
+	Game._read_hud({"0": {"score": ["x", 1, 2, 3], "rien": [1, 2, 3, 1], "pp": [99999, -5, 90, 1]}, "1": 4})
+	check(not Game.opt.hud["0"].has("score") and Game.opt.hud["0"].size() == 1 and Game.hud_of("pp", 0)[2] == 2.0 and Game.opt.hud["1"].is_empty(), "réglages abîmés ignorés")
+	Game.opt.hud = {"0": {}, "1": {}}
+	for c in main.screen.get_children():
+		if c.has_method("other_track"):
+			c.done()
+			break
+	await launched()
+	await wait(1.6)
+	var m = main.screen
+	check(m.has_method("quiet") and m.panel == 1 and m.row == 11 and not Game.opt.auto, "retour aux réglages")
+	if dir:
+		await snap("h_reglages")
+	var vol := func(): return AudioServer.get_bus_volume_db(1)
+	var loud: float = vol.call()
+	tap(m, KEY_ESCAPE)
+	check(m.panel == 8, "puis à l'accueil")
+	tap(m, KEY_S)
+	await wait(0.5)
+	check(Game.opt.menu_music == 0 and vol.call() < -70.0 and main.music.playing, "menu muet %.0f dB" % vol.call())
+	if dir:
+		await snap("h_accueil")
+	m._open(5)
+	await wait(0.4)
+	check(vol.call() > -40.0, "calibrage audible")
+	m._open(0)
+	await wait(0.4)
+	check(vol.call() < -70.0, "morceaux muets")
+	main.start_song(0, 1)
+	await launched()
+	await wait(0.5)
+	check(absf(vol.call() - loud) < 0.1, "partie audible")
+	main.screen.finished = true
+	main.show_menu()
+	await launched()
+	await wait(0.5)
+	check(vol.call() < -70.0, "de nouveau muet")
+	tap(main.screen, KEY_S)
+	await wait(0.5)
+	check(absf(vol.call() - loud) < 0.1, "musique remise")
+	Game.opt.track = tr
+	print("HUD ", "OK" if fails == 0 else "%d ECHEC(S)" % fails)
+	develop()
+	get_tree().quit(fails)
+
 func _ready() -> void:
+	if OS.get_cmdline_user_args().has("hud"):
+		hud(OS.get_cmdline_user_args().has("--shots"))
+		return
 	if OS.get_cmdline_user_args().has("accueil"):
 		accueil()
 		return
@@ -957,7 +1083,7 @@ func direct(lang: int) -> void:
 		main.start_song(0, 1)
 		await launched()
 		var p = main.screen
-		check(p.rivals.size() == 9 and p.counts_pp, "rivaux %d" % p.rivals.size())
+		check(p.rivals.size() == 9, "rivaux %d" % p.rivals.size())
 		bot(p, 999.0)
 		while p.t < 9.0:
 			await get_tree().process_frame

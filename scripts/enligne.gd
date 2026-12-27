@@ -352,6 +352,9 @@ func find(carte: String) -> Array:
 	return [i, d] if d >= 0 else []
 
 ## Ajoute un ami par son pseudo : il n'a pas besoin d'avoir un score.
+func quiet() -> bool:
+	return true
+
 func add_friend() -> void:
 	if not _need():
 		return
@@ -929,18 +932,28 @@ func _draw_player() -> void:
 		btn(1830, y, Game.t("Signaler"), report.bind("joueur", str(j.id)), true, 22, true, fade(CHALK, 0.7))
 	y += 60
 	tx(Game.bold, 1040, y, Game.t("Meilleures parties"), 30, CHALK)
-	y += 48
+	if int(j.get("bonus", 0)) > 0:
+		tx(Game.light, 1830, y, Game.t("Bonus de maps jouées : +%d pp") % int(j.bonus), 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+	y += 46
+	# comme dans osu! : la meilleure compte à 100 %, la suivante à 95 %, puis 90 %…
+	var rank := -1
 	for s in detail.scores:
-		if y > 900:
+		rank += 1
+		if y > 930:
 			break
 		var f := find(str(s.carte))
 		var nm := "%s, %s" % [Game.songs[f[0]].title, Game.diff_name(f[0], f[1])] if not f.is_empty() else (Game.t("Une map que tu n’as pas") if str(s.carte).begins_with("c:") else Game.t("Une carte importée"))
 		badge(Vector2(1053, y - 10), str(s.rang), 15)
 		tx(Game.light, 1080, y, Game.fit(Game.light, nm, 27, 420), 27, CHALK)
-		tx(Game.light, 1830, y, ("%d pp   " % roundi(float(s.points)) if float(s.get("points", 0)) >= 0.5 else "") + "%s  %s" % [(Game.t("%.2f %%") % float(s.precis)).replace(".", Game.dot()), s.mods], 24, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
+		tx(Game.light, 1080, y + 25, "%s  %s" % [(Game.t("%.2f %%") % float(s.precis)).replace(".", Game.dot()), s.mods], 21, fade(CHALK, 0.75))
+		var won := float(s.get("points", 0))
+		if won >= 0.5:
+			var share := pow(0.95, rank)
+			tx(Game.bold, 1830, y, "%d pp" % roundi(won), 28, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+			tx(Game.light, 1830, y + 25, Game.t("compte à %d %% : %d pp") % [roundi(share * 100.0), roundi(won * share)], 21, fade(CHALK, 0.75), HORIZONTAL_ALIGNMENT_RIGHT)
 		if not f.is_empty():
-			hot.append({"r": Rect2(1036, y - 32, 800, 42), "f": func(): st.song = f[0]; st.diff = f[1]; tab = "scores"; load_tab()})
-		y += 44
+			hot.append({"r": Rect2(1036, y - 28, 800, 56), "f": func(): st.song = f[0]; st.diff = f[1]; tab = "scores"; load_tab()})
+		y += 58
 
 ## Carte de joueur : emblème, titre, niveau, points. Renvoie la hauteur suivante.
 func _card(j: Dictionary, x: float, night: bool) -> float:
