@@ -189,3 +189,8 @@ func click(e: InputEvent) -> bool:
 func pair(x0: float, x1: float, y: float, l: String, v: String, night: bool, size := 34) -> void:
 	tx(Game.light if night else mid, x0, y, l, size - 4, fade(CHALK, 0.8) if night else soft())
 	tx(Game.bold, x1, y, v, size, CHALK if night else INK, HORIZONTAL_ALIGNMENT_RIGHT)
+
+## Texte sur plusieurs lignes ; renvoie la ligne suivante.
+func para(f: Font, x: float, y: float, s: String, size: int, c: Color, w: float, most := 9) -> float:
+	draw_multiline_string(f, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_LEFT, w, size, most, c)
+	return y + f.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, w, size, most).y

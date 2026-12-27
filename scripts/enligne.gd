@@ -52,11 +52,16 @@ func _ready() -> void:
 	pos = Vector2(960, 120)
 	rad = 44.0
 	tab = st.get("tab", "maps")
+	q = st.get("q", "")
+	st.erase("q")
 	Reseau.changed.connect(_net)
 	if st.has("publier"):
 		_publish(st.publier)
 		st.erase("publier")
 	load_tab()
+	if st.has("voir"):
+		_replay.call_deferred(st.voir, Reseau.carte(st.song, st.diff), st.song, st.diff)
+		st.erase("voir")
 	if st.has("ajout"):
 		st.erase("ajout")
 		add_friend()
@@ -343,13 +348,7 @@ func _replay(who: String, carte: String, i: int, d: int) -> void:
 
 ## Retrouve une carte du serveur dans la bibliothèque : [morceau, difficulté], ou vide.
 func find(carte: String) -> Array:
-	if not carte.left(2) in ["o:", "c:"]:
-		return []
-	var k := carte.substr(2)
-	var cut := k.find("/")
-	var i := Game.index_of(k.left(cut))
-	var d: int = Game.songs[i].order.find(k.substr(cut + 1)) if i >= 0 else -1
-	return [i, d] if d >= 0 else []
+	return Reseau.spot(carte)
 
 ## Ajoute un ami par son pseudo : il n'a pas besoin d'avoir un score.
 func quiet() -> bool:
@@ -739,15 +738,30 @@ func _draw() -> void:
 	elif real - say_t < 6.0:
 		both(Game.bold, Vector2(960, 962), Game.fit(Game.bold, say, 28, 1600), 28)
 
-## Texte cliquable, souligné au survol. Renvoie sa largeur.
-func btn(x: float, y: float, s: String, f: Callable, night: bool, size := 32, right := false, c := Color.TRANSPARENT) -> float:
-	var w := Game.bold.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+## Bouton en gélule, comme dans le menu : la touche en gras, puis ce qu'il fait. `strong` le remplit. Renvoie sa largeur.
+func btn(x: float, y: float, s: String, f: Callable, night: bool, size := 32, right := false, c := Color.TRANSPARENT, strong := false) -> float:
+	size = roundi(size * 0.88)
+	var k := (CHALK if night else INK) if c.a == 0.0 else c
+	var cut := s.find(" ")
+	var cap := s.left(cut) if cut == 1 or s.left(cut) in CAPS else ""
+	if cap in ["À", "Y", "I"]:
+		cap = ""
+	var rest := s.substr(cut + 1) if cap != "" else s
+	var thin: Font = Game.bold if strong else Game.light if night else mid
+	var wc := Game.bold.get_string_size(cap, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + size * 0.36 if cap != "" else 0.0
+	var pad := size * 0.62
+	var w := wc + thin.get_string_size(rest, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + pad * 2.0
 	var x0 := x - w if right else x
-	var k := (ray() if night else INK) if c.a == 0.0 else c
-	tx(Game.bold, x0, y, s, size, k)
-	var r := Rect2(x0 - 12, y - size - 6, w + 24, size + 22)
-	hot.append({"r": r, "f": f})
-	draw_rect(Rect2(x0, y + 8, w, 3), fade(k, 1.0 if r.has_point(get_local_mouse_position()) else 0.3))
+	var r := Rect2(x0, y - size * 1.13, w, size * 1.68)
+	var over := r.has_point(_mouse())
+	var full := strong or over
+	pill(r, (ray() if strong and night else k) if full else fade(k, 0.11))
+	if strong and over:
+		pill(r.grow(5), Color.TRANSPARENT, k, 3)
+	var ink := (INK if night else day()) if full else k
+	tx(Game.bold, x0 + pad, y, cap, size, ink)
+	tx(thin, x0 + pad + wc, y, rest, size, ink)
+	hot.append({"r": r.grow(5), "f": f})
 	return w
 
 func _tabs() -> void:
@@ -764,15 +778,7 @@ func _tabs() -> void:
 			x = 1090.0
 		var on: bool = all[k][0] == tab
 		var night := k >= 2
-		var f: Font = Game.bold if on else (Game.light if night else mid)
-		var s := Game.t(all[k][1])
-		var z := 46 if on else 38
-		tx(f, x, 134, s, z, (CHALK if night else INK) if on else (fade(CHALK, 0.75) if night else soft()))
-		var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, z).x
-		if on:
-			draw_rect(Rect2(x, 148, w, 4), ray() if night else INK)
-		hot.append({"r": Rect2(x - 14, 82, w + 28, 74), "f": set_tab.bind(all[k][0])})
-		x += w + 46.0
+		x += chip(x, 134, Game.t(all[k][1]), on, set_tab.bind(all[k][0]), night, 34) + 14.0
 	_side(true)
 	if Reseau.connected():
 		var j := Reseau.joueur
@@ -791,19 +797,19 @@ func _list() -> void:
 	match tab:
 		"maps":
 			var w := btn(90, 222, Game.t("F chercher") if q == "" and not typing else Game.t("Recherche : ") + q + ("|" if typing and fmod(real, 1.0) < 0.5 else ""), func(): typing = true, false, 28)
-			w += btn(130 + w, 222, "T " + Game.t(TRIS[tri][1]), _sort, false, 28)
-			btn(170 + w, 222, Game.t("Maps de ce joueur") if st.get("auteur", "") != "" else "G " + Game.t(FILTRES[filtre]), back if st.get("auteur", "") != "" else _filter, false, 28)
+			w += btn(104 + w, 222, "T " + Game.t(TRIS[tri][1]), _sort, false, 28)
+			btn(118 + w, 222, Game.t("Maps de ce joueur") if st.get("auteur", "") != "" else "G " + Game.t(FILTRES[filtre]), back if st.get("auteur", "") != "" else _filter, false, 28)
 		"classement":
 			var w := btn(90, 222, "G " + (Game.t("Mes amis") if amis else Game.t("Le monde entier")), _friends, false, 28)
-			w += btn(130 + w, 222, "A " + Game.t("Ajouter un ami"), add_friend, false, 28)
+			w += btn(104 + w, 222, "A " + Game.t("Ajouter un ami"), add_friend, false, 28)
 			if place > 0:
-				tx(mid, 170 + w, 222, Game.t("Ta place : %d") % place, 28, INK)
+				tx(mid, 132 + w, 222, Game.t("%de mondial" if place > 1 else "%der mondial") % place, 28, INK)
 		"scores":
 			var s: Dictionary = Game.songs[st.song]
-			tx(Game.bold, 90, 214, Game.fit(Game.bold, "%s, %s" % [s.title, Game.diff_name(st.song, st.diff)], 32, 560), 32, INK)
-			btn(870, 214, "G " + (Game.t("Mes amis") if amis else Game.t("Le monde")), _friends, false, 28, true)
+			tx(Game.bold, 90, 200, Game.fit(Game.bold, "%s, %s" % [s.title, Game.diff_name(st.song, st.diff)], 32, 560), 32, INK)
+			btn(870, 206, "G " + (Game.t("Mes amis") if amis else Game.t("Le monde")), _friends, false, 28, true)
 			if not mine.is_empty():
-				tx(mid, 90, 250, Game.t("Ta place : %d, avec %s") % [int(mine.place), Game.thousands(int(mine.score))], 26, INK)
+				tx(mid, 90, 236, Game.t("Ta place : %d, avec %s") % [int(mine.place), Game.thousands(int(mine.score))], 26, INK)
 		"moderation": tx(Game.bold, 90, 222, Game.t("Signalements"), 34, INK)
 	if items.is_empty():
 		head = Game.t("Chargement") if loading else err if err != "" else {"maps": Game.t("Aucune map ici pour l’instant"), "classement": Game.t("Personne pour l’instant"), "scores": Game.t("Aucun score : sois le premier"), "moderation": Game.t("Rien à signaler")}[tab]
@@ -825,10 +831,12 @@ func _list() -> void:
 func _row(i: int, y: float, a: float) -> void:
 	var x: Dictionary = items[i]
 	var on := i == at
-	var c := fade(INK if on else soft(0.14), a)
+	var c := fade(day() if on else soft(0.14), a)
 	var f: Font = Game.bold if on else mid
 	if on:
-		draw_rect(Rect2(66, y - 34, 6, 60), fade(INK, a))
+		pill(Rect2(62, y - 42, 836, 80), fade(INK, a))
+	elif Rect2(60, y - 42, 830, 78).has_point(_mouse()):
+		pill(Rect2(62, y - 42, 836, 80), fade(INK, a * 0.10))
 	hot.append({"r": Rect2(60, y - 46, 830, 78), "f": (open_map if on and tab == "maps" else pick.bind(i))})
 	if tab == "moderation":
 		tx(f, 90, y, Game.fit(f, str(x.nom), 34, 560), 34, c)
@@ -860,11 +868,6 @@ func _row(i: int, y: float, a: float) -> void:
 func _n(v: float) -> String:
 	return ("%.1f" % v).replace(".", Game.dot())
 
-## Texte sur plusieurs lignes ; renvoie la ligne suivante.
-func para(f: Font, x: float, y: float, s: String, size: int, c: Color, w: float, most := 9) -> float:
-	draw_multiline_string(f, Vector2(x, y), s, HORIZONTAL_ALIGNMENT_LEFT, w, size, most, c)
-	return y + f.get_multiline_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, w, size, most).y
-
 func _draw_map(m: Dictionary) -> void:
 	var x := 1040.0
 	tx(Game.bold, x, 236, Game.fit(Game.bold, m.titre, Game.fit_size(Game.bold, m.titre, 60, 38, 790), 790), Game.fit_size(Game.bold, m.titre, 60, 38, 790), CHALK)
@@ -891,8 +894,8 @@ func _draw_map(m: Dictionary) -> void:
 	y += 24
 	var i := here(m)
 	var go := Game.t("Entrée télécharger, %s Mo") % _n(maxf(0.1, m.taille / 1048576.0)) if i < 0 else (Game.t("Entrée mettre à jour") if newer(m) else Game.t("Entrée jouer"))
-	w = btn(x, y + 14, go, open_map, true, 36)
-	btn(x + w + 40, y + 14, Game.t("J je n’aime plus") if m.aime else Game.t("J j’aime"), like, true, 28)
+	w = btn(x, y + 14, go, open_map, true, 32, false, Color.TRANSPARENT, true)
+	btn(x + w + 14, y + 14, Game.t("J je n’aime plus") if m.aime else Game.t("J j’aime"), like, true, 28)
 	if m.mienne:
 		btn(1830, y + 14, Game.t("Retirer"), withdraw, true, 24, true, fade(CHALK, 0.8))
 	else:
@@ -923,11 +926,11 @@ func _draw_player() -> void:
 	var x := 1040.0
 	var me: bool = j.id == Reseau.joueur.get("id", "")
 	if tab == "scores" and int(items[at].get("rejeu", 0)) == 1:
-		x += btn(x, y, Game.t("V voir sa partie"), watch, true, 34) + 40
+		x += btn(x, y, Game.t("V voir sa partie"), watch, true, 30, false, Color.TRANSPARENT, true) + 14
 	if not me:
-		x += btn(x, y, Game.t("Retirer des amis") if j.ami else Game.t("Ajouter en ami"), friend.bind(j), true, 28) + 40
+		x += btn(x, y, Game.t("Retirer des amis") if j.ami else Game.t("Ajouter en ami"), friend.bind(j), true, 28) + 14
 	if int(j.maps) > 0:
-		x += btn(x, y, Game.t("Ses maps (%d)") % int(j.maps), author_maps.bind(j.id), true, 28) + 40
+		x += btn(x, y, Game.t("Ses maps (%d)") % int(j.maps), author_maps.bind(j.id), true, 28) + 14
 	if not me:
 		btn(1830, y, Game.t("Signaler"), report.bind("joueur", str(j.id)), true, 22, true, fade(CHALK, 0.7))
 	y += 60
@@ -996,8 +999,8 @@ func _draw_door() -> void:
 		y += 54
 	tx(mid, 90, y + 30, Game.t("Pas d’e-mail demandé. Tu peux jouer sans compte."), 26, INK)
 	_side(true)
-	btn(1040, 310, Game.t("Se connecter"), sign_in, true, 50)
-	btn(1040, 400, Game.t("Créer un compte"), sign_up, true, 50)
+	btn(1040, 310, Game.t("Se connecter"), sign_in, true, 46, false, Color.TRANSPARENT, true)
+	btn(1040, 400, Game.t("Créer un compte"), sign_up, true, 46)
 	y = 500.0
 	for l in Reseau.liens:
 		btn(1040, y, Game.t("Continuer avec %s") % l.capitalize(), with.bind(l), true, 38)
@@ -1034,13 +1037,17 @@ func _draw_me() -> void:
 		var yy := 236.0 + i * 60.0
 		var on := i == row
 		var f: Font = Game.bold if on else Game.light
-		tx(f, 1040, yy, Game.t(rows[i][0]), 34, ray() if on else fade(CHALK, 0.85))
+		if on:
+			pill(Rect2(1020, yy - 38, 832, 54), ray())
+		tx(f, 1040, yy, Game.t(rows[i][0]), 32, INK if on else fade(CHALK, 0.85))
 		if i in [1, 2]:
-			draw_circle(Vector2(1806, yy - 11), 19, BLASON.col(j.get("c1" if i == 1 else "c2")))
 			if on:
-				tx(Game.bold, 1776, yy, "‹ ›", 34, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
+				draw_circle(Vector2(1806, yy - 11), 21, INK)
+			draw_circle(Vector2(1806, yy - 11), 18, BLASON.col(j.get("c1" if i == 1 else "c2")))
+			if on:
+				tx(Game.bold, 1776, yy, "‹ ›", 32, INK, HORIZONTAL_ALIGNMENT_RIGHT)
 		else:
-			tx(f, 1830, yy, "‹ %s ›" % rows[i][1] if on and i < 4 else rows[i][1], 34, ray() if on else CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
+			tx(f, 1830, yy, "‹ %s ›" % rows[i][1] if on and i < 4 else rows[i][1], 32, INK if on else CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
 		hot.append({"r": Rect2(1030, yy - 42, 810, 58), "f": func(): row = i; rows[i][2].call(1)})
 	_foot([[Game.t("Flèches choisir et modifier"), Callable()]], [[Game.t("Tab onglets"), _next_tab.bind(1)], [Game.t("Échap menu"), leave]])
 
@@ -1097,11 +1104,11 @@ func _draw_form() -> void:
 		if y > 900:
 			break
 		if i == focus:
-			draw_circle(Vector2(100, y - 12), 9, INK)
-		tx(Game.bold if i == focus else mid, 126, y, Game.fit(Game.bold, form.list[i][0], 36, 740), 36, INK)
+			pill(Rect2(66, y - 40, 820, 56), INK)
+		tx(Game.bold if i == focus else mid, 98, y, Game.fit(Game.bold, form.list[i][0], 34, 760), 34, day() if i == focus else INK)
 		hot.append({"r": Rect2(80, y - 42, 800, 56), "f": form.list[i][1]})
 	if form.has("ok"):
-		btn(90, y + 30, form.ok, submit_form, false, 44)
+		btn(90, y + 30, form.ok, submit_form, false, 40, false, Color.TRANSPARENT, true)
 	_side(true)
 	y = 360.0
 	for s in form.info:

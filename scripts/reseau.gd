@@ -11,7 +11,7 @@ const ERREURS := {
 	"connexion": "Connecte-toi d’abord", "banni": "Ce compte est suspendu", "expire": "Trop tard, recommence", "indisponible": "Cette connexion n’est pas disponible", "introuvable": "Introuvable", "joueur_inconnu": "Aucun joueur de ce nom", "soi_meme": "C’est toi !", "pseudo_vide": "Écris un pseudo",
 	"texte_interdit": "Ce texte n’est pas permis", "titre": "Il faut un titre", "droits": "Confirme que tu peux partager cette musique", "trop_gros": "Niveau trop lourd : 20 Mo au plus. Utilise un mp3 ou un ogg",
 	"pas_a_toi": "Ce niveau appartient à un autre joueur", "retiree": "Ce niveau a été retiré", "deja": "Cette version est déjà en ligne", "trop": "Limite atteinte", "vide": "Écris quelque chose", "fichier": "Fichier refusé",
-	"autre_version": "Ta version du niveau n’est plus celle en ligne", "incoherent": "Score refusé", "valeur": "Demande refusée", "interdit": "Réservé aux modérateurs", "abime": "Fichier reçu abîmé", "differents": "Les deux mots de passe sont différents", "court": "Mot de passe : 8 caractères au moins"}
+	"autre_version": "Ta version du niveau n’est plus celle en ligne", "incoherent": "Score refusé", "valeur": "Demande refusée", "interdit": "Réservé aux modérateurs", "abime": "Fichier abîmé ou illisible", "copie": "Cette map existe déjà en ligne, avec les mêmes notes", "occupe": "Une autre version vient d’être envoyée, réessaie", "sans_rejeu": "Mets le jeu à jour pour envoyer tes scores", "differents": "Les deux mots de passe sont différents", "court": "Mot de passe : 8 caractères au moins"}
 var adresse := ""
 var discord := ""                # identifiant public du jeu chez Discord, pour le statut
 var liens: Array = []            # connexions proposées par le serveur : discord, google
@@ -19,6 +19,8 @@ var jeton := ""
 var joueur := {}
 var ready_to_ask := false
 var sending := false
+var news := {}
+var news_next := 0
 
 func _ready() -> void:
 	var c = JSON.parse_string(FileAccess.get_file_as_string("res://serveur.json")) if FileAccess.file_exists("res://serveur.json") else null
@@ -174,6 +176,8 @@ func _keep() -> void:
 		f.store_string(JSON.stringify({"jeton": jeton, "joueur": joueur}))
 
 func forget() -> void:
+	news = {}
+	news_next = 0
 	jeton = ""
 	joueur = {}
 	if FileAccess.file_exists(COMPTE):
@@ -184,6 +188,8 @@ func _enter(r: Dictionary) -> Dictionary:
 	if r.ok and r.d.has("jeton"):
 		jeton = r.d.jeton
 		joueur = {}
+		news = {}
+		news_next = 0
 		_who(r.d.joueur)
 		sync()
 		flush()
@@ -260,6 +266,32 @@ func carte(i: int, d: int) -> String:
 		return "c:%s/%s" % [s.id, s.order[d]]
 	return "i:" + Game.chart_print(i, d)
 
+## Retrouve une carte du serveur dans la bibliothèque : [morceau, difficulté], ou vide.
+func spot(c: String) -> Array:
+	if not c.left(2) in ["o:", "c:"]:
+		return []
+	var k := c.substr(2)
+	var cut := k.find("/")
+	var i := Game.index_of(k.left(cut))
+	var d: int = Game.songs[i].order.find(k.substr(cut + 1)) if i >= 0 else -1
+	return [i, d] if d >= 0 else []
+
+## Ce qui s'est passé depuis la dernière visite, demandé toutes les cinq minutes au plus.
+func look() -> void:
+	if not connected() or Time.get_ticks_msec() < news_next:
+		return
+	news_next = Time.get_ticks_msec() + 300000
+	var r := await ask("GET", "/v1/nouvelles")
+	if r.ok:
+		news = r.d
+
+## Tout est vu : le serveur repart de là.
+func seen() -> void:
+	var n := int(news.get("quand", 0))
+	news = {}
+	if n > 0:
+		await ask("POST", "/v1/nouvelles", {"quand": n})
+
 func _waiting() -> Array:
 	var a = JSON.parse_string(FileAccess.get_file_as_string(ATTENTE)) if FileAccess.file_exists(ATTENTE) else null
 	return a if a is Array else []
@@ -271,13 +303,18 @@ func _wait(a: Array) -> void:
 		return
 	var f := FileAccess.open(ATTENTE, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify(a.slice(-40)))
+		f.store_string(JSON.stringify(a.slice(-120)))
 
 ## Envoie un score ; sans réseau, il part à la prochaine connexion.
 func submit(r: Dictionary) -> Dictionary:
-	if not connected():
-		return {"ok": false, "code": 0, "d": {}, "e": "connexion"}
-	var b := {"carte": carte(r.song, r.diff), "empreinte": Game.chart_print(r.song, r.diff), "comptes": r.counts, "combo": r.combo, "score": r.score, "mods": r.modlist, "vitesse": r.rate, "rejeu": r.trace, "qui": joueur.get("id", "")}
+	var b := {"carte": carte(r.song, r.diff), "empreinte": Game.chart_print(r.song, r.diff), "comptes": r.counts, "combo": r.combo, "score": r.score, "eclats": int(r.get("eclats", 0)), "mods": r.modlist, "vitesse": r.rate, "rejeu": r.trace, "qui": joueur.get("id", "")}
+	if not connected():     # gardé pour le compte créé plus tard : le meilleur score de chaque carte suffit
+		b.qui = ""
+		var a := _waiting()
+		var old := a.filter(func(x): return x.get("qui", "") == "" and x.carte == b.carte)
+		if old.is_empty() or old[0].score < b.score:
+			_wait(a.filter(func(x): return not x in old) + [b])
+		return {"ok": false, "code": 0, "d": {}, "e": "connexion", "garde": true}
 	var q := await ask("POST", "/v1/scores", b)
 	if not q.ok and q.code in [0, 429, 500, 502, 503]:
 		_wait(_waiting() + [b])
@@ -293,6 +330,10 @@ func flush() -> void:
 		return
 	sending = true
 	var left := _waiting()
+	for x in left:     # joués avant d'avoir un compte : ils reviennent au premier qui se connecte ici
+		if x.get("qui", "") == "":
+			x.qui = joueur.get("id", "")
+	_wait(left)
 	while not left.is_empty():
 		var b: Dictionary = left[0]
 		if b.get("qui", "") == joueur.get("id", ""):     # jamais au nom d'un autre compte

@@ -59,4 +59,4 @@ func _draw() -> void:
 		var on: bool = i == play.pause_sel
 		both(Game.bold if on else Game.light, Vector2(960, 712 + i * 92), Game.t(CHOICES[i]), 76 if on else 48)
 	both(Game.light, Vector2(960, 972), Game.t("%s sur %s") % [_clock(maxf(0.0, play.t)), _clock(s.duration)], 28)
-	_foot([[Game.t("F3 F4 vitesse des notes en jeu"), Callable()], [Game.t("Retour arrière maintenu : recommencer"), Callable()]], [[Game.t("Entrée valider"), play.pause_go], [Game.t("Échap reprendre"), func(): play.resume_in = 1.2]])
+	_foot([[Game.t("F3 F4 vitesse des notes en jeu"), Callable()], [Game.t("Retour arrière maintenu : recommencer"), Callable()]], [[Game.t("Entrée valider"), play.pause_go], [Game.t("Échap reprendre"), play.resume]])

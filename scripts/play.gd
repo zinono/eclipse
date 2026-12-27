@@ -6,6 +6,7 @@ var flat := false
 var note_h := 0.027
 const HIT := 905.0
 const LW := 128.0
+const W_ECLAT := 0.02        # le cœur du PARFAIT : même précision, un peu plus de points
 const W_PARFAIT := 0.045
 const W_SUPER := 0.09
 const W_BIEN := 0.135
@@ -14,6 +15,8 @@ const W_LACHER := [0.07, 0.13, 0.20]
 const NAMES := ["PARFAIT", "SUPER", "BIEN", "RATÉ"]
 const CROWN_BEATS := 16.0
 const RETRY := 0.4
+const REPRISE := 1.5         # secondes rejouées après une pause, sans jugement
+const DECOMPTE := 1.5
 
 var main
 var song: Dictionary
@@ -56,6 +59,7 @@ var first_note := 0.0
 var regrip := -9.0
 var errs: Array = []
 var guided := false         # carte importée : le décor change seul, les notes restent celles de l'auteur
+var tuto = null              # initiation en cours
 var essai := {}              # essai depuis l'éditeur : son état, à rendre en sortant
 var vside := 0
 var trace := PackedInt32Array()   # touches de la partie : [dixièmes de ms, touche * 2 + enfoncée]
@@ -83,6 +87,10 @@ var shown_score := 0.0
 var combo := 0
 var max_combo := 0
 var counts := [0, 0, 0, 0]
+var eclats := 0
+var shine := false           # le dernier PARFAIT était un ÉCLAT
+var regle := 2               # règles de la partie : 1 pour revoir celles d’avant la 2.5
+var back_to := -99.0         # après une pause, instant où le jugement reprend
 var holds_ok := 0
 var holds_broken := 0
 var deltas := PackedFloat32Array()
@@ -117,6 +125,9 @@ func setup(i: int, d: int) -> void:
 	diff = d
 	Game.ensure(i)
 	song = Game.songs[i].duplicate()     # les drops peuvent être recalés pendant la partie
+	if tuto:     # ses notes arrivent étape par étape
+		song.charts = {song.order[d]: {"soleil": [], "lune": []}}
+		song.gates = []
 	spb = 60.0 / song.bpm
 	# sans bifurcation, un niveau perso se joue comme une carte importée
 	guided = song.kind == "carte" or (song.kind == "perso" and song.gates.is_empty())
@@ -134,14 +145,15 @@ func setup(i: int, d: int) -> void:
 	lamp = Game.mod("FL")
 	sudden = Game.mod("SD")
 	practice = clampi(Game.practice, 0, song.sections.size())
-	nofail = (Game.mod("NF") or practice > 0 or easy) and not sudden
+	nofail = (Game.mod("NF") or practice > 0 or easy) and not sudden or tuto != null
 	if Game.opt.track == 1:
 		flat = true
 		if not simulated:
 			main.cx_to = 0.81     # l'astre se range à côté de la piste au lieu de se cacher derrière
+			main.rayon_to = 0.6   # assez petit pour ne pas passer sous le score
 	_plan_scenes()
 	auto = Game.opt.auto
-	approach = (2.5 - Game.opt.speed * 0.16) * rate
+	approach = Game.approach_of(Game.opt.speed) * rate
 	t = -4.0 * spb - 1.4 * rate
 	Game.ensure(i)
 	if Game.mod("RD"):
@@ -150,6 +162,7 @@ func setup(i: int, d: int) -> void:
 		perm.reverse()
 	if not rejeu.is_empty():
 		perm = rejeu.perm
+		regle = int(rejeu.get("v", 1))
 		auto = false
 	for g in song.gates:
 		gates.append({"t": g, "state": 0})
@@ -195,7 +208,7 @@ func _jump(at: float) -> void:
 			g.state = 2
 
 func can_skip() -> bool:
-	if practice > 0 or auto or t < 0.0 or t > first_note - 4.0 * rate:
+	if practice > 0 or auto or t < 0.0 or rewound() or t > first_note - 4.0 * rate:
 		return false
 	return gates.is_empty() or gates[0].t > first_note
 
@@ -316,6 +329,10 @@ func _ready() -> void:
 		pa.play = self
 		pa.main = main
 		add_child(pa)
+		if tuto:
+			tuto.play = self
+			tuto.main = main
+			add_child(tuto)
 		if arrange:
 			var h: Node2D = load("res://scripts/hud_edit.gd").new()
 			h.play = self
@@ -334,9 +351,11 @@ var star := 0.0
 
 ## Une vraie partie, pas une démo, un essai, un entraînement ni une partie revue.
 func ranked() -> bool:
-	return not auto and practice == 0 and rejeu.is_empty() and essai.is_empty()
+	return not auto and practice == 0 and rejeu.is_empty() and essai.is_empty() and tuto == null
 
 func _load_board() -> void:
+	if tuto:
+		return
 	star = Game.star_of(song_i, diff)
 	if arrange:
 		for q in [["Astre", 60000], ["Nova", 31000], ["Kiwi", 14000], ["Milo", 5200], ["Vega", 1800]]:
@@ -386,8 +405,9 @@ func _part() -> float:
 func live_pp() -> float:
 	if total_hits == 0:
 		return 0.0
+	star = Game.star_path(song_i, diff, float(moon_notes) / total_hits)
 	var ac: float = 100.0 * (counts[0] + counts[1] * 0.7 + counts[2] * 0.35) / total_hits
-	return Game.pp(star, ac, counts[3] == 0 and max_combo == total_hits, Game.opt.mods, Game.opt.rate) * pp_part
+	return Game.pp(star, ac, counts[3] == 0 and max_combo == total_hits, Game.opt.mods, Game.opt.rate, float(eclats) / total_hits) * pp_part
 
 var _base := Transform2D()
 var _mid := 0.0              # milieu de l'élément en cours, à l'écran
@@ -461,8 +481,10 @@ func _process(dt: float) -> void:
 					for l in 4:     # touche gardée ou reprise pendant le décompte
 						if holding[l] != null and Input.is_physical_key_pressed(Game.opt.binds[l]):
 							pressed[l] = true
-				regrip = t + 0.45 * rate
+				regrip = maxf(t, back_to) + 0.45 * rate
 				main.music.stream_paused = false
+				if t < back_to:
+					main.seek(t)
 		queue_redraw()
 		fx.queue_redraw()
 		hud.queue_redraw()
@@ -492,8 +514,25 @@ func _process(dt: float) -> void:
 	fx.queue_redraw()
 	hud.queue_redraw()
 
+## Relance après une pause : la musique reprend un peu plus tôt, le temps de retrouver le rythme.
+func resume() -> void:
+	if resume_in > 0.0:
+		return
+	resume_in = DECOMPTE
+	var from := maxf(t, back_to)
+	if started and from > 0.2:
+		back_to = from
+		t = maxf(0.01, from - REPRISE * rate)
+		while bi >= 0 and beats[bi] > t:
+			bi -= 1
+
+## Vrai pendant le passage rejoué après une pause : tout y est déjà jugé.
+func rewound() -> bool:
+	return t < back_to
+
 func tick(dt: float) -> void:
-	_moonlight()
+	if not rewound():
+		_moonlight()
 	while bi + 1 < beats.size() and beats[bi + 1] <= t:
 		bi += 1
 	var b := bi if bi >= 0 else floori((t - (beats[0] if not beats.is_empty() else 0.0)) / spb)
@@ -510,7 +549,7 @@ func tick(dt: float) -> void:
 			if main.intensity > 0.8 and b % 8 == 0:
 				main.wave(Vector2(0.5, 0.352), 0.45)
 	for i in range(song.sections.size() - 1, -1, -1):
-		if t >= song.sections[i].t:
+		if t >= song.sections[i].t and not rewound():
 			if section != i:
 				section = i
 				_enter(i)
@@ -521,6 +560,8 @@ func tick(dt: float) -> void:
 			if t < x and t > x - 8.0 * spb:
 				near = 1.0 - (x - t) / (8.0 * spb)
 		main.montee_to = near * near
+	if rewound():
+		return
 	if auto:
 		_autoplay()
 	if not rejeu.is_empty():
@@ -579,7 +620,7 @@ func _advance() -> void:
 		if n == null:
 			continue
 		if t >= n.t + n.dur:
-			_end_hold(l, 0)
+			_end_hold(l, 0, true)
 		elif not pressed[l] and t > regrip:
 			_log(l, false)
 			_end_hold(l, 3)     # tenue non reprise après une pause
@@ -588,7 +629,7 @@ func _advance() -> void:
 
 func _log(k: int, down: bool) -> void:
 	if rejeu.is_empty() and not auto and trace.size() < 120000:
-		trace.append(roundi(t * 10000.0))
+		trace.append(roundi(maxf(t, back_to) * 10000.0))
 		trace.append(k * 2 + int(down))
 
 ## Refait les touches enregistrées, chacune à son instant exact.
@@ -610,7 +651,7 @@ func _replay() -> void:
 
 ## Partie enregistrée, prête à envoyer : en-tête puis touches, compressées.
 func replay_data() -> String:
-	var h := {"v": 1, "perm": perm, "mods": Game.opt.mods.duplicate(), "vitesse": int(Game.opt.rate), "empreinte": Game.chart_print(song_i, diff)}
+	var h := {"v": 2, "perm": perm, "mods": Game.opt.mods.duplicate(), "vitesse": int(Game.opt.rate), "empreinte": Game.chart_print(song_i, diff)}
 	var b := var_to_bytes([h, trace])
 	var z := b.compress(FileAccess.COMPRESSION_DEFLATE)
 	var o := PackedByteArray()
@@ -637,7 +678,7 @@ static func read_replay(s: String) -> Dictionary:
 	for i in range(0, v[1].size(), 2):
 		if v[1][i + 1] < 0 or v[1][i + 1] > 11 or v[1][i] < -200000 or v[1][i] > 72000000 or (i > 0 and v[1][i] < v[1][i - 2]):
 			return {}
-	return {"perm": p, "mods": h.mods, "vitesse": h.vitesse, "empreinte": h.empreinte, "touches": v[1]}
+	return {"v": int(h.get("v", 1)) if h.get("v") is int else 1, "perm": p, "mods": h.mods, "vitesse": h.vitesse, "empreinte": h.empreinte, "touches": v[1]}
 
 ## Notes du côté actif, sans celles déjà passées.
 func _live(s: int) -> Array:
@@ -679,10 +720,11 @@ func press(l: int) -> void:
 				break
 			if n.state == 0 and n.lane == l and n.t > t + W_BIEN * win and early == null:
 				early = n
-			if n.state == 0 and n.lane == l and absf(n.t - t) <= W_BIEN * win and found == null:
+			# la première note à portée, sauf si la suivante est bien plus proche : une note oubliée ne décale pas toute une série
+			if n.state == 0 and n.lane == l and absf(n.t - t) <= W_BIEN * win and (found == null or (regle >= 2 and absf(n.t - t) < absf(found.t - t) * 0.5)):
 				found = n
 	if found == null:
-		if early != null:
+		if early != null and not rewound():
 			early.state = 3
 			_judge(3, early, t - early.t)
 		return
@@ -697,7 +739,7 @@ func press(l: int) -> void:
 	errs.append([d / rate, real, j])
 	if errs.size() > 24:
 		errs.pop_front()
-	_judge(j, found, d)
+	_judge(j, found, d, false, a <= W_ECLAT)
 
 func release(l: int) -> void:
 	pressed[l] = false
@@ -705,10 +747,10 @@ func release(l: int) -> void:
 	if n == null:
 		return
 	var e: float = (n.t + n.dur - t) / win
-	_end_hold(l, 0 if e <= W_LACHER[0] else (1 if e <= W_LACHER[1] else (2 if e <= W_LACHER[2] else 3)))
+	_end_hold(l, 0 if e <= W_LACHER[0] else (1 if e <= W_LACHER[1] else (2 if e <= W_LACHER[2] else 3)), e <= W_ECLAT)
 
 ## Le lâcher est jugé comme une frappe ; tenir jusqu'au bout suffit pour un PARFAIT.
-func _end_hold(l: int, j: int) -> void:
+func _end_hold(l: int, j: int, bright := false) -> void:
 	var n = holding[l]
 	holding[l] = null
 	n.state = 2 if j < 3 else 4
@@ -716,7 +758,7 @@ func _end_hold(l: int, j: int) -> void:
 		holds_ok += 1
 	else:
 		holds_broken += 1
-	_judge(j, n, 0.0, true)
+	_judge(j, n, 0.0, true, bright)
 
 ## La Lune multiplie tant qu'il reste du clair de lune ; le Soleil ne multiplie pas mais le recharge.
 func side_mult() -> float:
@@ -728,10 +770,12 @@ func moon_mult() -> float:
 func _mult() -> float:
 	return (1.0 + minf(combo, 100) / 100.0) * side_mult() * (2.0 if crowned() else 1.0) * mod_mult
 
-func _judge(j: int, n: Dictionary, d: float, rel := false) -> void:
+func _judge(j: int, n: Dictionary, d: float, rel := false, bright := false) -> void:
 	counts[j] += 1
 	total_hits += 1
 	judge = j
+	shine = bright
+	eclats += int(bright)
 	judge_t = t
 	judge_early = 0 if absf(d) < 0.025 or j == 3 else (1 if d < 0.0 else 2)
 	if j == 3:
@@ -768,7 +812,7 @@ func _judge(j: int, n: Dictionary, d: float, rel := false) -> void:
 		main.heat_to = clampf(combo / 120.0, 0.0, 1.0)
 	if n.side == 1:
 		moon_notes += 1
-	score += int([300, 200, 100][j] * _mult())
+	score += int([320 if bright and regle >= 2 else 300, 200, 100][j] * _mult())
 	# le Soleil soigne et charge la Couronne ; la Lune rapporte mais soigne de moins en moins
 	var care := 1.0 if guided else (1.5 if side == 0 else 0.1 + 0.9 * clair)
 	life = minf(100.0, life + [1.3, 0.6, 0.0][j] * heal * care * (2.0 if crowned() else 1.0))
@@ -855,11 +899,14 @@ func result() -> Dictionary:
 	var m := 0.0
 	for d in deltas:
 		m += d
-	return {"song": song_i, "diff": diff, "guided": guided, "score": score, "acc": acc, "rank": rk, "combo": max_combo, "counts": counts, "dead": dead, "mods": Game.mods_text(), "mult": mod_mult, "practice": practice > 0,
+	return {"song": song_i, "diff": diff, "guided": guided, "score": score, "acc": acc, "rank": rk, "combo": max_combo, "counts": counts, "eclats": eclats, "dead": dead, "mods": Game.mods_text(), "mult": mod_mult, "practice": practice > 0,
 		"full": counts[3] == 0 and holds_broken == 0 and not dead, "moon": 100.0 * moon_notes / n, "mean": 1000.0 * m / maxi(1, deltas.size()), "deltas": deltas,
 		"auto": auto, "rejeu": rejeu.get("nom", ""), "trace": "" if auto or not rejeu.is_empty() or practice > 0 else replay_data(), "crowns": crowns, "transits": transits, "rate": int(Game.opt.rate), "modlist": Game.opt.mods.duplicate(), "holds": [holds_ok, holds_broken], "life": life, "progress": clampf(t / song.duration, 0, 1)}
 
 func _finish() -> void:
+	if tuto:
+		tuto.end()
+		return
 	finished = true
 	if not essai.is_empty():
 		main.end_test(result(), essai)
@@ -883,6 +930,7 @@ func _input(e: InputEvent) -> void:
 	if paused and resume_in > 0.0:
 		var l: int = Game.opt.binds.find(k)
 		if k == KEY_ESCAPE and e.pressed:
+			t = maxf(t, back_to)
 			_pause()
 		elif l >= 0 and l < 4 and not auto:
 			pressed[l] = e.pressed     # la tenue se reprend dès le décompte
@@ -893,9 +941,12 @@ func _input(e: InputEvent) -> void:
 				pause_sel = posmod(pause_sel + (1 if k == KEY_DOWN else -1), 3)
 				_sfx("move")
 			elif k == KEY_ESCAPE:
-				resume_in = 1.2
+				resume()
 			elif k == KEY_ENTER or k == KEY_KP_ENTER or k == KEY_SPACE:
 				pause_go()
+		return
+	if k == KEY_ESCAPE and e.pressed and tuto:
+		tuto.end()
 		return
 	if k == KEY_ESCAPE and e.pressed and not dead:
 		_pause()
@@ -905,10 +956,10 @@ func _input(e: InputEvent) -> void:
 		_say(Game.t("Décalage de ce morceau : %+d ms") % Game.song_offsets.get(song.id, 0))
 		return
 	if e.pressed and (k == KEY_F3 or k == KEY_F4):
-		Game.opt.speed = clampi(Game.opt.speed + (-1 if k == KEY_F3 else 1), 1, 12)
-		approach = (2.5 - Game.opt.speed * 0.16) * rate
+		Game.opt.speed = clampi(Game.opt.speed + (-1 if k == KEY_F3 else 1), 1, Game.VITESSE_MAX)
+		approach = Game.approach_of(Game.opt.speed) * rate
 		Game.save()
-		_say(Game.t("Vitesse des notes : %d") % Game.opt.speed)
+		_say(Game.t("Vitesse des notes : %d") % Game.opt.speed + "   %d ms" % roundi(approach / rate * 1000.0))
 		return
 	if auto or dead or not rejeu.is_empty():
 		return
@@ -919,13 +970,17 @@ func _input(e: InputEvent) -> void:
 	t -= mid
 
 func leave() -> void:
-	if rejeu.is_empty():
+	if tuto:
+		tuto.end()
+	elif rejeu.is_empty():
 		main.show_menu()
 	else:
 		main.show_online(main.online)
 
 func again() -> void:
-	if rejeu.is_empty():
+	if tuto:
+		main.start_tuto()
+	elif rejeu.is_empty():
 		main.start_song(song_i, diff)
 	else:
 		main.start_replay(song_i, diff, rejeu)
@@ -934,7 +989,7 @@ func pause_go() -> void:
 	if main.busy or resume_in > 0.0:
 		return
 	match pause_sel:
-		0: resume_in = 1.2
+		0: resume()
 		1: again()
 		2: leave()
 
@@ -942,6 +997,9 @@ func _key(k: int, down: bool) -> void:
 	if k == KEY_KP_ENTER:
 		k = KEY_ENTER
 	var l: int = Game.opt.binds.find(k)
+	if rewound() and l >= 0 and l < 4 and (holding[l] != null or not down):
+		pressed[l] = down     # la note tenue se reprend sans être jugée
+		return
 	if l >= 0:
 		if l < 4 or down:
 			_log(l, down)
@@ -955,7 +1013,9 @@ func _act(l: int, down: bool) -> void:
 		else:
 			release(l)
 	elif down and l == 4:
-		if t < 0.0 and not guided and practice == 0:
+		if t < 0.0 and tuto:
+			pass
+		elif t < 0.0 and not guided and practice == 0:
 			swap_start()
 		elif can_skip():
 			skip_intro()
@@ -1052,10 +1112,12 @@ func grid(ci: CanvasItem, x0: float, x1: float, z0: float, z1: float, c0: Color,
 			idx.append_array([a, a + 1, a + nx + 1, a + 1, a + nx + 2, a + nx + 1])
 	RenderingServer.canvas_item_add_triangle_array(ci.get_canvas_item(), idx, pts, cols)
 
-func note_color(l: int, sd: int) -> Color:
+## Couleur d'une voie. Sous Couronne, tout le côté actif se dore : notes, touches et éclats restent assortis.
+func note_color(l: int, sd: int, ghost := false) -> Color:
 	var outer := l == 0 or l == 3
 	var c: Color = main.cb if sd == 1 else main.ca
-	return c.lerp(Color.WHITE, 0.84) if outer else c
+	c = c.lerp(Color.WHITE, 0.84) if outer else c
+	return c.lerp(Color("ffd166"), 0.55 * main.crown) if not ghost else c
 
 func accent() -> Color:
 	return (main.ca as Color).lerp(main.cb, main.phase).lerp(Color("ffd166"), main.crown)
@@ -1186,9 +1248,7 @@ func _note(n: Dictionary, ghost: bool) -> void:
 	var ze: float = (n.t + n.dur - t) / approach
 	if z > 1.12 or ze < -0.16 or n.state == 2:
 		return
-	var c := note_color(n.lane, vside if guided else n.side)
-	if crowned() and not ghost:
-		c = c.lerp(Color("ffd166"), 0.55)
+	var c := note_color(n.lane, vside if guided else n.side, ghost)
 	var x: float = n.lane - 1.5
 	var dim := 0.16 if ghost else (0.25 if n.state >= 3 else 1.0)
 	var al := (1.0 - smoothstep(0.75, 1.12, z)) * dim * seen(z)
@@ -1358,9 +1418,7 @@ func _note_flat(n: Dictionary, ghost: bool) -> void:
 	var ze: float = (n.t + n.dur - t) / approach
 	if z > 1.12 or ze < -0.2 or n.state == 2:
 		return
-	var c := note_color(n.lane, vside if guided else n.side)
-	if crowned() and not ghost:
-		c = c.lerp(Color("ffd166"), 0.55)
+	var c := note_color(n.lane, vside if guided else n.side, ghost)
 	var x := _lane(n.lane)
 	var dim := 0.14 if ghost else (0.25 if n.state >= 3 else 1.0)
 	var al := (1.0 - smoothstep(1.0, 1.1, z)) * dim * seen(z)
@@ -1412,6 +1470,25 @@ func _plate(c: Vector2, r: Vector2) -> void:
 			idx.append_array([0, a - 2, a, a - 2, a - 1, a, a - 1, a + 1, a])
 	RenderingServer.canvas_item_add_triangle_array(hud.get_canvas_item(), idx, pts, cols)
 
+## Réserve de clair de lune : un petit astre plein, qui décroît côté Lune et se remplit côté Soleil.
+func _moon(ink: Color) -> void:
+	var c := Vector2(65, 50)
+	var r := 40.0
+	var low := side == 1 and clair < 0.3
+	var col: Color = Color("ff6a78") if low and fmod(real, 0.5) < 0.25 else (main.cb as Color).lerp(Color.WHITE, 0.35)
+	hud.draw_circle(c, r + 5.0, Color(0.02, 0.02, 0.05, 0.62), true, -1.0, true)
+	hud.draw_arc(c, r, 0.0, TAU, 48, _a(col, 0.45), 2.0, true)
+	if clair > 0.01:
+		var pts := PackedVector2Array()
+		for i in 25:     # le bord éclairé, puis la limite de l'ombre
+			var a := -PI / 2.0 + PI * i / 24.0
+			pts.append(c + Vector2(cos(a), sin(a)) * r)
+		for i in range(1, 24):
+			var a := PI / 2.0 - PI * i / 24.0
+			pts.append(c + Vector2(cos(a) * (1.0 - 2.0 * clair), sin(a)) * r)
+		hud.draw_colored_polygon(pts, _a(col, 1.0 if side == 1 else 0.7))
+	_text(hud, Game.bold, Vector2(c.x, 126), "×" + ("%.1f" % moon_mult()).replace(".", Game.dot()), 26, _a(ink, 1.0 if side == 1 else 0.7))
+
 func _hud() -> void:
 	_base = get_transform().affine_inverse()
 	var ink := Color("fff4e6").lerp(Color("eafcff"), main.phase)
@@ -1446,6 +1523,8 @@ func _hud() -> void:
 		var mt := Game.mods_text()
 		if mt != "":
 			_text(hud, Game.bold, Vector2(_edge(640), 116), "%s   ×%s" % [mt, ("%.2f" % mod_mult).replace(".", Game.dot())], 26, accent(), ln)
+	if not guided and _slot("lune"):
+		_moon(ink)
 	hud.draw_set_transform_matrix(_base)
 	hud.draw_rect(Rect2(0, 0, 1920, 5), _a(Color.WHITE, 0.08))
 	hud.draw_rect(Rect2(0, 0, 1920 * clampf(t / song.duration, 0, 1), 5), accent())
@@ -1461,20 +1540,31 @@ func _hud() -> void:
 		_plate(at + Vector2(0, 6), Vector2(230, 105))
 	if seen and combo >= 5 and not paused:
 		_text(hud, Game.bold, at, str(combo), int(108 + 10 * combo_pop if flat else 84 + 14 * combo_pop + 20 * main.heat), _a(ink.lerp(accent(), 0.5 * main.heat), 0.95))
-	if seen and ja < 0.45 and total_hits > 0:
+	if ja < 0.45 and total_hits > 0 and _slot("jugement"):
 		var c: Color = [Color("ffd166"), accent().lerp(Color.WHITE, 0.3), ink, Color("ff6a78")][judge]
-		_text(hud, Game.bold, at + Vector2(0, 48 - 8 * exp(-ja * 18.0)), Game.t(NAMES[judge]), 36, _a(c, 1.0 - smoothstep(0.25, 0.45, ja)))
+		if judge == 0 and not shine:
+			c = c.lerp(ink, 0.45)
+		var al := 1.0 - smoothstep(0.25, 0.45, ja)
+		var nm := Game.t("ÉCLAT" if shine else NAMES[judge])
+		var when: String = "" if shine or judge_early == 0 else Game.t("tôt") if judge_early == 1 else Game.t("tard")
+		var wn := Game.bold.get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x
+		var ww := Game.light.get_string_size(when, HORIZONTAL_ALIGNMENT_LEFT, -1, 28).x + 14.0 if when != "" else 0.0
+		var y := 38.0 - 8.0 * exp(-ja * 18.0)
+		_text(hud, Game.bold, Vector2(160.0 - (wn + ww) / 2.0, y), nm, 36, _a(c, al), HORIZONTAL_ALIGNMENT_LEFT)
+		if when != "":
+			_text(hud, Game.light, Vector2(160.0 - (wn + ww) / 2.0 + wn + 14.0, y), when, 28, _a(ink, al), HORIZONTAL_ALIGNMENT_LEFT)
 	# barre d'écart : tôt à gauche, tard à droite
 	if _slot("ecart"):
-		var ex := 150.0
+		var ex := 256.0
 		var ey := 13.0
-		hud.draw_rect(Rect2(ex - 150, ey - 2, 300, 4), Color(0, 0, 0, 0.55))
-		hud.draw_rect(Rect2(ex - 50, ey - 2, 100, 4), _a(accent(), 0.45))
-		hud.draw_rect(Rect2(ex - 1.5, ey - 11, 3, 22), _a(ink, 0.9))
+		hud.draw_rect(Rect2(ex - 256, ey - 4, 512, 8), Color(0, 0, 0, 0.55))
+		hud.draw_rect(Rect2(ex - 85, ey - 4, 171, 8), _a(accent(), 0.4))
+		hud.draw_rect(Rect2(ex - 38, ey - 4, 76, 8), _a(Color("ffd166"), 0.55))
+		hud.draw_rect(Rect2(ex - 1.5, ey - 12, 3, 24), _a(ink, 0.9))
 		for q in errs:
 			var f: float = 1.0 - (real - q[1]) / 4.0
 			if f > 0.0:
-				hud.draw_rect(Rect2(ex + clampf(q[0] / 0.135, -1.0, 1.0) * 150.0 - 1.5, ey - 8, 3, 16), _a([Color("ffd166"), accent(), Color("ff6a78")][q[2]], f * 0.9))
+				hud.draw_rect(Rect2(ex + clampf(q[0] / 0.135, -1.0, 1.0) * 256.0 - 2.0, ey - 9, 4, 18), _a([Color("ffd166"), accent(), Color("ff6a78")][q[2]], f * 0.9))
 	hud.draw_set_transform_matrix(_base)
 	if retry > 0.08 and not finished:
 		_plate(Vector2(960, 640), Vector2(420, 110))
@@ -1500,7 +1590,7 @@ func _hud() -> void:
 		_text(hud, Game.bold, mp + Vector2(off, 0), msg, sz, _a(main.cb, al * 0.6))
 		_text(hud, Game.bold, mp, msg, sz, _a(ink, al))
 		hud.draw_set_transform_matrix(_base)
-	if t < 0.0 and practice == 0:
+	if t < 0.0 and practice == 0 and tuto == null:
 		_text(hud, Game.light, Vector2(960, 600), Game.t("Joue avec   %s  %s  %s  %s") % [Game.key_label(0), Game.key_label(1), Game.key_label(2), Game.key_label(3)], 34, ink)
 		_text(hud, Game.light, Vector2(960, 1026 if flat else 646), Game.t("Carte de %s") % song.mapper if guided and song.mapper != "" else ("" if guided else Game.key_label(4) + (Game.t(" : partir côté Lune") if side == 0 else Game.t(" : partir côté Soleil")) + Game.t(". La Lune multiplie puis s’éteint, le Soleil la recharge")), 28, _a(ink, 0.8))
 	if life < 30 and not nofail:
@@ -1510,6 +1600,6 @@ func _hud() -> void:
 		_text(hud, Game.bold, Vector2(960, 540), Game.t("EXTINCTION"), 110, _a(ink, minf(dead_t, 1.0)))
 	if paused and resume_in > 0.0:
 		_plate(Vector2(960, 545), Vector2(420, 190))
-		_text(hud, Game.bold, Vector2(960, 570), Game.t("Prêt ?"), 100, ink)
+		_text(hud, Game.bold, Vector2(960, 580), str(ceili(resume_in / DECOMPTE * 3.0)), 120, ink)
 		if holding.any(func(h): return h != null):
 			_text(hud, Game.light, Vector2(960, 640), Game.t("Reprends ta note tenue"), 34, ink)

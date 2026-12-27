@@ -56,6 +56,16 @@ func _ready() -> void:
 	ok(Reseau.stretch("Zed", "motdepasse").length() == 64, "étirement")
 	var tag := Crypto.new().generate_random_bytes(3).hex_encode()
 	var r: Dictionary
+	# joué sans compte : le meilleur score de chaque carte attend le premier compte
+	Game.opt.rate = 100
+	Game.opt.mods = []
+	for miss in [30, 200, 20]:
+		var g := played(2, 0, miss)
+		var gr: Dictionary = g.result()
+		g.free()
+		r = await Reseau.submit(gr)
+	var kept := Reseau._waiting()
+	ok(r.get("garde", false) and kept.size() == 1 and kept[0].qui == "", "un seul score gardé sans compte : %d" % kept.size())
 	r = await Reseau.sign_up("a", "motdepasse1")
 	ok(r.e == "pseudo", "pseudo trop court : " + r.e)
 	r = await Reseau.sign_up("Astre" + tag, "court")
@@ -63,6 +73,10 @@ func _ready() -> void:
 	r = await Reseau.sign_up("Astre" + tag, "motdepasse1")
 	ok(r.ok and r.d.secours is String and Reseau.connected(), "inscription " + r.e)
 	var code: String = r.d.get("secours", "")
+	while Reseau.sending:
+		await get_tree().process_frame
+	r = await Reseau.ask("GET", "/v1/scores?carte=" + Reseau.carte(2, 0).uri_encode())
+	ok(r.ok and r.d.mien != null and int(r.d.mien.score) == int(kept[0].score) and Reseau._waiting().is_empty(), "score d'avant le compte envoyé : %s" % [r.d.get("mien")])
 	r = await Reseau.sync({"bio": "Je joue la nuit", "embleme": 5, "c1": "ff5c9a", "c2": "5fe6d2"})
 	ok(r.ok and int(Reseau.joueur.embleme) == 5, "profil " + r.e)
 	# une partie, son score, son enregistrement
@@ -73,7 +87,7 @@ func _ready() -> void:
 	ok(not res.dead and res.trace.length() > 100, "partie du robot : %s, enregistrement %d" % [res.counts, res.trace.length()])
 	r = await Reseau.submit(res)
 	ok(r.ok and int(r.d.place) >= 1, "score envoyé " + r.e)
-	var mine: float = Game.pp(Game.star_of(0, 1), snappedf(res.acc, 0.01), res.counts[3] == 0 and res.combo == res.counts.reduce(func(a, b): return a + b), res.modlist, res.rate)
+	var mine: float = Game.pp_of(res)
 	ok(roundi(mine) == int(r.d.valeur) and mine > 1.0, "mêmes pp dans le jeu et au serveur : %.2f, %s" % [mine, r.d.valeur])
 	var lst := await Reseau.ask("GET", "/v1/scores?carte=" + Reseau.carte(0, 1).uri_encode())
 	ok(lst.ok and lst.d.scores.any(func(x): return roundi(x.points) == int(r.d.valeur)), "pp dans la liste des scores")
@@ -131,6 +145,31 @@ func _ready() -> void:
 	ok(r.ok, "commentaire")
 	r = await Reseau.ask("POST", "/v1/maps/%s/aime" % id, {"oui": true})
 	ok(r.ok and int(r.d.aimes) == 1, "aimer")
+	# un joueur passe devant : la partie de celui de devant est proposée, et l'autre l'apprend
+	p = played(0, 1, 4)
+	res = p.result()
+	p.free()
+	r = await Reseau.submit(res)
+	ok(r.ok and r.d.rival is Dictionary and int(r.d.rival.score) > int(res.score) and int(r.d.rival.rejeu) == 1, "rival juste devant : %s" % [r.d.get("rival")])
+	await Reseau.sign_out()
+	r = await Reseau.sign_in("Astre" + tag, "motdepasse1")
+	await Reseau.look()
+	ok(Reseau.news.get("coms", []).size() == 1 and Reseau.news.coms[0].pseudo == "Lune" + tag, "commentaire annoncé : %s" % [Reseau.news])
+	Reseau.news["places"] = [{"carte": "o:heure_doree/normal", "pseudo": "Lune" + tag, "titre": null}]
+	Reseau.news["combien"] = 2
+	Reseau.news["maps"] = [{"titre": "Marée haute"}, {"titre": "Un titre assez long pour déborder"}]
+	main.menu_at = 8
+	main.show_menu()
+	await screen()
+	await shot("nouvelles", 1.8)
+	await Reseau.seen()
+	Reseau.news_next = 0
+	await Reseau.look()
+	ok(Reseau.news.get("coms", []).is_empty(), "nouvelles lues une fois")
+	main.menu_at = 0
+	await Reseau.sign_out()
+	r = await Reseau.sign_in("Lune" + tag, "motdepasse2")
+	ok(r.ok, "retour au second compte")
 	# hors ligne : le score attend
 	var real: String = Reseau.adresse
 	Reseau.adresse = "http://127.0.0.1:9"
@@ -213,7 +252,14 @@ func _ready() -> void:
 	var f: Dictionary = played(0, 1, 80).result()
 	main.show_results(f)
 	await screen()
-	await shot("resultat", 3.0)
+	await shot("resultat", 4.0)
+	main.screen.rival = {"id": "x", "pseudo": "Astre", "score": int(f.score) + 5210, "rejeu": 1}
+	await shot("rival", 0.3)
+	var rs = main.screen
+	rs._copy()
+	while rs.said != Game.t("Image copiée : colle-la avec Ctrl V") and rs.panel_t < 20.0:
+		await get_tree().process_frame
+	ok(rs.said == Game.t("Image copiée : colle-la avec Ctrl V"), "image copiée : " + rs.said)
 	ok(main.screen.net.is_valid_int(), "score envoyé : " + main.screen.net)
 	main.show_menu()
 	await screen()

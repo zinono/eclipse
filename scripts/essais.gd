@@ -50,8 +50,7 @@ func hud(dir := false) -> void:
 					before = v
 			p.pp_part = p._part()
 			var r: Dictionary = p.result()
-			var nn: int = r.counts[0] + r.counts[1] + r.counts[2] + r.counts[3]
-			var want := Game.pp(p.star, r.acc, r.counts[3] == 0 and r.combo == nn, [], 100)
+			var want := Game.pp_of(r)
 			check(absf(p.live_pp() - want) < 0.01 and want > 1.0 and not low, "pp en direct %d/%d : %.2f au lieu de %.2f" % [i, bad, p.live_pp(), want])
 			p.free()
 	for k in 2:
@@ -216,6 +215,12 @@ func _ready() -> void:
 	if OS.get_cmdline_user_args().has("accueil"):
 		accueil()
 		return
+	if OS.get_cmdline_user_args().has("initiation"):
+		initiation()
+		return
+	if OS.get_cmdline_user_args().has("jeu"):
+		jeu25()
+		return
 	if OS.get_cmdline_user_args().has("quatorze"):
 		quatorze()
 		return
@@ -370,6 +375,133 @@ func accueil() -> void:
 	await wait(1.0)
 	check(main.screen.panel == 0, "après une partie : les morceaux")
 	print("ACCUEIL ", "OK" if fails == 0 else "ECHEC")
+	get_tree().quit(fails)
+
+## Règles de la 2.5 : ÉCLAT, séries rapides, vitesses, étoiles de la Lune, reprise après une pause.
+func jeu25() -> void:
+	var p := make(0, 1)
+	var n: Dictionary = p.segs[0][0][0]
+	for q in [[0.019, 1, 320], [0.021, 0, 300], [-0.044, 0, 300]]:
+		p.free()
+		p = make(0, 1)
+		n = p.segs[0][0][0]
+		p.t = n.t + q[0]
+		p.press(n.lane)
+		check(p.counts[0] == 1 and p.eclats == q[1] and p.shine == (q[1] == 1) and p.score == int(q[2] * p._mult()), "éclat à %.3f : %d, %d" % [q[0], p.eclats, p.score])
+	p.free()
+	# série de quatre sur une voie, la première oubliée : les autres restent justes ; un joueur en retard garde son ordre
+	for q in [[2, 0.0, 1, [3, 0, 0]], [1, 0.0, 1, [0, 3, 0]], [2, 0.05, 0, [0, 4, 0]]]:
+		p = make(0, 1)
+		p.regle = q[0]
+		for s in p.segs:
+			for k in 2:
+				s[k].clear()
+		for i in 4:
+			p.segs[0][0].append({"t": 5.0 + i * 0.086, "lane": 1, "dur": 0.0, "state": 0, "side": 0})
+		p.gates.clear()
+		for i in range(q[2], 4):
+			p.t = 5.0 + i * 0.086 + q[1]
+			p._advance()
+			p.press(1)
+			p.release(1)
+		p.t = 6.0
+		p._advance()
+		check(p.eclats == q[3][0] and p.counts[1] == q[3][1], "série %s : %d éclats, %s" % [q, p.eclats, p.counts])
+		p.free()
+	check(Game.approach_of(12) == 2.5 - 12 * 0.16 and absf(Game.approach_of(20) - 0.30) < 0.001 and range(1, 20).all(func(v): return Game.approach_of(v + 1) < Game.approach_of(v)), "vitesses")
+	check(Game.moon_star(0, 2) > Game.star_of(0, 2) * 1.4 and absf(Game.star_path(0, 2, 1.0) - Game.moon_star(0, 2)) < 0.001 and Game.star_path(0, 2, 0.0) == Game.star_of(0, 2) and Game.star_path(0, 2, 0.5) > Game.star_of(0, 2), "étoiles de la Lune")
+	# pause en vraie partie : la musique revient en arrière, rien n'est jugé deux fois
+	Game.opt.mods = []
+	Game.opt.rate = 100
+	main.start_song(0, 1)
+	await launched()
+	p = main.screen
+	p.nofail = true
+	p._jump(20.0)
+	p.started = true
+	main.seek(20.0)
+	await wait(1.0)
+	var at: float = p.t
+	p._pause()
+	var c0: Array = p.counts.duplicate()
+	var moon: float = p.clair
+	await wait(0.6)
+	p.pause_go()
+	check(p.rewound() and absf(at - p.t - 1.5) < 0.05, "retour en arrière : %.2f" % (at - p.t))
+	p._pause()
+	p.resume()
+	check(absf(at - p.t - 1.5) < 0.05, "deux pauses de suite ne reculent pas davantage : %.2f" % (at - p.t))
+	while p.paused:
+		await get_tree().process_frame
+	await wait(0.4)
+	check(p.rewound() and p.counts == c0 and p.clair == moon and main.music.playing and absf(main.song_pos() - p.t) < 0.25, "rien n'est jugé pendant la reprise : %s %s, musique %.2f, partie %.2f" % [c0, p.counts, main.song_pos(), p.t])
+	key(Game.opt.binds[0])
+	key(Game.opt.binds[0], false)
+	await wait(0.1)
+	var last: int = p.trace[-2] if p.trace.size() > 1 else -1
+	check(last < 0 or last >= roundi(at * 10000.0) - 1, "touches de la reprise datées à la pause : %d" % last)
+	await wait(2.0)
+	check(not p.rewound() and p.counts != c0, "le jugement reprend : pause à %.2f, partie %.2f, %s puis %s, en pause %s" % [at, p.t, c0, p.counts, p.paused])
+	print("JEU ", "OK" if fails == 0 else "ECHEC")
+	get_tree().quit(fails)
+
+## Initiation : jouée juste d'un bout à l'autre, puis sans rien toucher, puis passée. `--shots` prend des images.
+func initiation() -> void:
+	var pics: bool = OS.get_cmdline_user_args().has("--shots")
+	Game.opt.tuto = 0
+	if OS.get_cmdline_user_args().has("lecture"):
+		Game.opt.track = 1
+	main.start_tuto()
+	await launched()
+	var p = main.screen
+	var tu = p.tuto
+	var seen := {}
+	var down := {}
+	var limit := Time.get_ticks_msec() + 90000
+	while main.screen == p and Time.get_ticks_msec() < limit:
+		for n in tu.notes:
+			if n.state == 0 and p.t >= n.t and n.side == p.side:
+				p.press(n.lane)
+				if n.dur > 0.0:
+					down[n.lane] = n.t + n.dur
+				else:
+					p.release(n.lane)
+		for l in down.keys():
+			if p.t >= down[l]:
+				p.release(l)
+				down.erase(l)
+		if tu.etape == 2 and not tu.gate.is_empty() and tu.gate.state == 0 and absf(p.t - tu.gate.t) < 0.03:
+			p.press_gate()
+		if tu.etape == 3 and p.gauge >= 100.0 and tu.notes[1].state == 2 and p.crowns == tu.crowns:
+			p.fire_crown()
+		if not seen.has(tu.etape):
+			seen[tu.etape] = p.t
+		if pics and p.t - seen[tu.etape] > 3.2 and seen[tu.etape] > -90.0:
+			seen[tu.etape] = -100.0
+			await snap("i_%d_%d" % [tu.etape, 1 if p.flat else 0])
+		check(not tu.manque, "étape %d réussie du premier coup" % tu.etape)
+		if tu.manque:
+			break
+		await get_tree().process_frame
+	check(seen.size() == 5 and Game.opt.tuto == 1 and Game.scores.is_empty() and Game.prog.parties == 0, "initiation finie sans score ni partie : %s" % [seen])
+	await wait(1.2)
+	check(main.screen.has_method("home_go") and main.screen.panel == 0 and Game.held.is_empty(), "retour aux morceaux")
+	if not pics:
+		main.start_tuto()
+		await launched()
+		p = main.screen
+		p._jump(1.0)
+		p.tuto.begin(0)
+		await wait(0.2)
+		p.t = p.tuto.fin + 0.4
+		p.tuto.follow()
+		check(p.tuto.manque and p.tuto.suite == 0 and not p.dead, "sans rien toucher, l'étape recommence")
+		key(KEY_ESCAPE)
+		await wait(1.5)
+		check(main.screen.has_method("home_go"), "Échap passe l'initiation")
+	else:
+		develop()
+	print("INITIATION ", "OK" if fails == 0 else "ECHEC")
 	get_tree().quit(fails)
 
 ## Vérifie chaque correction demandée, dans de vraies conditions de jeu.

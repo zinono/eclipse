@@ -8,6 +8,7 @@ uniform float crown = 0.0;
 uniform float drop = 0.0;
 uniform float heat = 0.0;
 uniform float cx = 0.5;
+uniform float rayon = 1.0;     // taille de l'astre : plus petit à côté de la piste de lecture
 uniform float clock = 0.0;
 uniform float travel = 0.0;
 uniform int scene_a = 0;
@@ -151,7 +152,7 @@ vec3 world(int s, vec2 p, vec3 g, vec3 g2, vec3 top, vec3 hor) {
 }
 void fragment() {
 	vec2 p = (UV - vec2(cx, 0.352)) * vec2(1.7778, 1.0);
-	float R = 0.168 + 0.009 * beat + 0.03 * drop;
+	float R = (0.168 + 0.009 * beat + 0.03 * drop) * rayon;
 	float d = length(p), ang = atan(p.x, -p.y), up = -p.y;
 	vec3 g = mix(mix(ca, cb, phase), vec3(1.0, 0.62, 0.16), crown * 0.65);
 	vec3 g2 = mix(cb, ca, phase);

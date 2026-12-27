@@ -20,9 +20,10 @@ const MODS := [
 const EXCLUDES := {"EZ": ["HR"], "HR": ["EZ"], "HD": ["FI"], "FI": ["HD"], "NF": ["SD"], "SD": ["NF"]}
 const SORTS := ["Titre", "Récents", "Difficulté", "BPM", "Record"]
 const ANGLAIS := preload("res://scripts/anglais.gd")
+const VITESSE_MAX := 20
 const BAREME := 3            # version du calcul des scores
 
-var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "menu_music": 1, "discord": 1, "hud": {"0": {}, "1": {}}, "lang": 0, "auteur": "", "aide": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
+var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "full": 0, "menu_music": 1, "discord": 1, "hud": {"0": {}, "1": {}, "v": 2}, "lang": 0, "auteur": "", "aide": 0, "tuto": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
 var song_offsets := {}
 var practice := 0
 var held := {}               # réglages mis de côté pendant un essai depuis l'éditeur
@@ -40,6 +41,7 @@ func _ready() -> void:
 	load_library()
 	if not FileAccess.file_exists(SAVE):
 		opt.lang = 0 if OS.get_locale_language() == "fr" else 1     # premier lancement : langue de Windows
+		last_diff = 0     # et on commence en Facile
 	else:
 		var d = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
 		if d is Dictionary:
@@ -103,6 +105,12 @@ func load_library() -> void:
 			if s is Dictionary and s.has("order") and (s.has("charts") or s.has("stats")):
 				if not s.has("stats"):
 					_stats(s)
+				elif s.get("kind", "") == "perso" and not s.get("gates", []).is_empty() and s.stats.values().any(func(q): return not q.has("lune")):
+					var nf := "user://morceaux/%s/notes.json" % d     # niveau d'avant la 2.5
+					var c = s.get("charts", JSON.parse_string(FileAccess.get_file_as_string(nf)) if FileAccess.file_exists(nf) else null)
+					for k in c if c is Dictionary else {}:
+						if s.stats.has(k):
+							s.stats[k].lune = difficulty(c[k].get("lune", [])).star
 				mine.append(s)
 	mine.sort_custom(func(a, b): return a.title.naturalnocasecmp_to(b.title) < 0)
 	songs.append_array(mine)
@@ -126,6 +134,7 @@ func _stats(s: Dictionary) -> void:
 	s.stats = {}
 	for k in s.order:
 		s.stats[k] = difficulty(s.charts[k].soleil)
+		s.stats[k].lune = difficulty(s.charts[k].lune).star if not s.gates.is_empty() else 0.0
 
 ## Nombre de notes, notes par seconde en pointe et étoiles (densité soutenue, répétitions de voie, accords).
 static func difficulty(c: Array) -> Dictionary:
@@ -289,7 +298,7 @@ func rank_color(r: String) -> Color:
 	return Color("fff1df")
 
 ## Points d'une partie, comme les compte le serveur (`valeur` dans serveur/src/scores.js).
-func pp(star: float, acc: float, full: bool, mods: Array, rate: int) -> float:
+func pp(star: float, acc: float, full: bool, mods: Array, rate: int, bright := 0.0) -> float:
 	star *= pow(rate / 100.0, 0.92)
 	if acc < 70.0 or star <= 0.0 or "AT" in mods:
 		return 0.0
@@ -297,7 +306,7 @@ func pp(star: float, acc: float, full: bool, mods: Array, rate: int) -> float:
 	for q in MODS:
 		if q[0] in mods:
 			m *= q[3]
-	return 12.0 * pow(minf(star, 12.0), 1.9) * pow((acc - 60.0) / 40.0, 2.0) * minf(1.5, m) * (1.05 if full else 1.0)
+	return 12.0 * pow(minf(star, 12.0), 1.9) * pow((acc - 60.0) / 40.0, 2.0) * minf(1.5, m) * (1.05 if full else 1.0) * (1.0 + 0.1 * bright)
 
 ## Seules les cartes du jeu et de la communauté donnent des points.
 func gives_pp(song: int, diff: int) -> bool:
@@ -307,6 +316,25 @@ func gives_pp(song: int, diff: int) -> bool:
 func star_of(song: int, diff: int) -> float:
 	return songs[song].stats[songs[song].order[diff]].star
 
+## Étoiles du côté Lune, 0 si on ne peut pas y aller.
+func moon_star(song: int, diff: int) -> float:
+	return float(songs[song].stats[songs[song].order[diff]].get("lune", 0.0))
+
+## Étoiles du chemin suivi, `share` étant la part des frappes côté Lune (`chemin` dans serveur/src/jeu.js).
+func star_path(song: int, diff: int, share: float) -> float:
+	var a := star_of(song, diff)
+	var b := moon_star(song, diff)
+	return pow(lerpf(pow(a, 1.9), pow(b, 1.9), share), 1.0 / 1.9) if b > 0.0 and share > 0.0 else a
+
+## pp d'une partie finie.
+func pp_of(r: Dictionary) -> float:
+	var n: int = maxi(1, r.counts[0] + r.counts[1] + r.counts[2] + r.counts[3])
+	return pp(star_path(r.song, r.diff, r.moon / 100.0), snappedf(r.acc, 0.01), r.counts[3] == 0 and r.combo == n, r.modlist, r.rate, float(r.get("eclats", 0)) / n)
+
+## Secondes entre l'apparition d'une note et sa frappe.
+func approach_of(speed: int) -> float:
+	return 2.5 - speed * 0.16 if speed <= 12 else 0.58 - (speed - 12) * 0.035
+
 ## Éléments du HUD : nom, taille, coin haut gauche en Spectacle puis en Lecture. Les tailles sont celles du texte à 100 %.
 const HUD := {
 	"score": ["Score", Vector2(400, 66), Vector2(1450, 60), Vector2(1450, 60)],
@@ -314,10 +342,12 @@ const HUD := {
 	"pp": ["pp", Vector2(230, 74), Vector2(1620, 172), Vector2(1620, 172)],
 	"mult": ["Multiplicateur", Vector2(160, 50), Vector2(1690, 246), Vector2(1690, 246)],
 	"titre": ["Titre", Vector2(640, 122), Vector2(70, 60), Vector2(70, 60)],
-	"combo": ["Combo", Vector2(320, 156), Vector2(800, 344), Vector2(280, 504)],
+	"combo": ["Combo", Vector2(320, 112), Vector2(800, 344), Vector2(340, 504)],
+	"jugement": ["Jugement", Vector2(320, 52), Vector2(800, 448), Vector2(800, 984)],
+	"lune": ["Réserve de Lune", Vector2(130, 134), Vector2(1296, 560), Vector2(1262, 470)],
 	"message": ["Messages", Vector2(440, 84), Vector2(740, 166), Vector2(220, 380)],
 	"classement": ["Classement", Vector2(372, 218), Vector2(64, 712), Vector2(64, 712)],
-	"ecart": ["Barre d’écart", Vector2(300, 26), Vector2(810, 1053), Vector2(810, 1053)],
+	"ecart": ["Barre d’écart", Vector2(512, 26), Vector2(704, 1050), Vector2(704, 1046)],
 }
 
 ## Place d'un élément : [x, y, taille, visible], pour la piste donnée ou la piste en cours.
@@ -333,6 +363,16 @@ func _read_hud(d) -> void:
 			var q = m[id]
 			if HUD.has(id) and q is Array and q.size() == 4 and q.all(func(v): return (v is float or v is int) and is_finite(v)):
 				opt.hud[k][id] = [clampf(q[0], 0, 1900), clampf(q[1], 0, 1070), clampf(q[2], 0.5, 2.0), int(q[3] > 0)]
+		if d is Dictionary and int(d.get("v", 1)) < 2:     # avant la 2.5 : jugement collé au combo, barre d'écart plus courte
+			var o: Dictionary = opt.hud[k]
+			if o.has("combo"):
+				o["jugement"] = [o.combo[0], minf(1070.0, o.combo[1] + 104.0 * o.combo[2]), o.combo[2], o.combo[3]]
+			if o.has("ecart"):
+				o.ecart[0] = maxf(0.0, o.ecart[0] - 106.0 * o.ecart[2])
+
+## Jamais joué, et l'initiation pas encore proposée.
+func newcomer() -> bool:
+	return opt.tuto == 0 and prog.parties == 0 and scores.is_empty()
 
 func bpm_text(b: float) -> String:
 	return ("%.1f" % b).trim_suffix(".0").replace(".", dot())

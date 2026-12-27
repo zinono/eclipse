@@ -2,7 +2,7 @@ extends "res://scripts/eclipse.gd"
 ## Accueil, choix du morceau et de la difficulté, réglages, import, création.
 var sel := 0
 var diff := 1
-var panel := 8            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage, 6 création, 7 niveau reçu déjà présent, 8 accueil
+var panel := 8            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage, 6 création, 7 niveau reçu déjà présent, 8 accueil, 9 première fois
 var editing := false       # le niveau importé s'ouvre aussitôt dans l'éditeur
 const PRO := preload("res://scripts/progres.gd")
 const BLASON := preload("res://scripts/blason.gd")
@@ -31,10 +31,10 @@ var status := ""
 var status_t := 0.0
 var kill_t := -9.0
 var real := 0.0
-const ROWS := ["Vitesse des notes", "Piste", "Touches", "Décalage général", "Calibrer le décalage", "Volume musique", "Musique du menu", "Volume des effets", "Effets visuels", "Mouvements et éclairs", "Affichage", "HUD en jeu", "Statut Discord", "Langue / Language"]
+const ROWS := ["Vitesse des notes", "Piste", "Touches", "Décalage général", "Calibrer le décalage", "Volume musique", "Musique du menu", "Volume des effets", "Effets visuels", "Mouvements et éclairs", "Affichage", "HUD en jeu", "Statut Discord", "Langue / Language", "Initiation"]
 const GROUPS := {0: "Jeu", 5: "Son", 8: "Image", 12: "Autre"}      # première ligne de chaque groupe
-const HELP := ["Plus c’est rapide, plus les notes sont espacées et faciles à lire. F3 et F4 la changent en pleine partie.", "Lecture : de face, sobre et nette. Spectacle : en perspective, avec le décor.", "Les quatre voies, la bifurcation et la couronne.", "Si tu tapes juste mais que le jeu dit tôt ou tard, règle-le ici.", "Tape au rythme de vingt clics : le jeu trouve ton décalage tout seul.", "La musique, au menu et en jeu.", "Coupée : silence dans les menus, la musique ne joue qu’en partie. Touche S à l’accueil.", "Les sons du menu, des erreurs et des changements de côté.", "Légers : fond calme et meilleure fluidité. Complets : lueurs, rayons et particules.", "Doux : presque pas de secousses ni d’éclairs, conseillé si tu y es sensible.", "F11 marche partout dans le jeu.", "Score, pp, combo, classement… : place, agrandis ou masque chaque élément où tu veux.", "Tes amis voient que tu joues à ÉCLIPSE et sur quel morceau, si Discord est ouvert sur ce PC.", "Tout le jeu change aussitôt."]
-const SLIDE := {0: ["speed", 1, 12, 1], 3: ["offset", -200, 200, 5], 5: ["music", 0, 10, 1], 7: ["hits", 0, 10, 1]}
+const HELP := ["Plus c’est rapide, plus les notes sont espacées et faciles à lire. F3 et F4 la changent en pleine partie.", "Lecture : de face, sobre et nette. Spectacle : en perspective, avec le décor.", "Les quatre voies, la bifurcation et la couronne.", "Si tu tapes juste mais que le jeu dit tôt ou tard, règle-le ici.", "Tape au rythme de vingt clics : le jeu trouve ton décalage tout seul.", "La musique, au menu et en jeu.", "Coupée : silence dans les menus, la musique ne joue qu’en partie. Touche S à l’accueil.", "Les sons du menu, des erreurs et des changements de côté.", "Légers : fond calme et meilleure fluidité. Complets : lueurs, rayons et particules.", "Doux : presque pas de secousses ni d’éclairs, conseillé si tu y es sensible.", "F11 marche partout dans le jeu.", "Score, pp, combo, classement… : place, agrandis ou masque chaque élément où tu veux.", "Tes amis voient que tu joues à ÉCLIPSE et sur quel morceau, si Discord est ouvert sur ce PC.", "Tout le jeu change aussitôt.", "Frapper, tenir, changer de côté, Couronne : quatre gestes en moins d’une minute."]
+const SLIDE := {0: ["speed", 1, Game.VITESSE_MAX, 1], 3: ["offset", -200, 200, 5], 5: ["music", 0, 10, 1], 7: ["hits", 0, 10, 1]}
 const PICK := {1: ["track", "Spectacle", "Lecture"], 6: ["menu_music", "Coupée", "Active"], 8: ["fx", "Légers", "Complets"], 9: ["motion", "Doux", "Forts"], 10: ["full", "Fenêtre", "Plein écran"], 12: ["discord", "Caché", "Visible"], 13: ["lang", "Français", "English"]}
 const HOME := [["Jouer", "Choisis un morceau et une difficulté", ""], ["Communauté", "Maps des joueurs, classements, amis", "O"], ["Créer", "Fais ton propre niveau", "N"], ["Importer", "Cartes osu!, Quaver, StepMania ou musique", "I"], ["Réglages", "Vitesse, touches, son, image, langue", "Tab"], ["Quitter", "", "Échap"]]
 const LOTS := ["Tous", "Du jeu", "Importés", "Niveaux"]
@@ -207,6 +207,8 @@ func board() -> void:
 func rows_of() -> Array:
 	if panel == 7:
 		return [[Game.t("Remplacer par la version reçue"), _accept], [Game.t("Garder la mienne"), _open.bind(0)]]
+	if panel == 9:
+		return [[Game.t("Apprendre à jouer, 45 secondes"), main.start_tuto], [Game.t("Jouer tout de suite"), func(): Game.opt.tuto = 1; Game.save(); _open(0)]]
 	var o := []
 	if Game.songs[sel].kind == "perso" and Game.songs[sel].get("recu", "") == "":
 		o.append([Game.t("Modifier ce niveau"), edit, Game.t("Reprends là où tu t’es arrêté")])
@@ -236,9 +238,9 @@ func _accept() -> void:
 
 func _draw_list() -> void:
 	var o := rows_of()
-	if panel == 7:
-		tx(Game.bold, 90, 150, Game.t("Niveau déjà présent"), 84, INK)
-		tx(mid, 92, 200, Game.t("« %s » : une version plus récente vient d’arriver") % Importer.waiting[0].niveau.e.title, 28, INK)
+	if panel in [7, 9]:
+		tx(Game.bold, 90, 150, Game.t("Niveau déjà présent") if panel == 7 else Game.t("Première fois ?"), 84, INK)
+		tx(mid, 92, 200, Game.t("« %s » : une version plus récente vient d’arriver") % Importer.waiting[0].niveau.e.title if panel == 7 else Game.t("Quatre gestes à connaître, un par un. Impossible de perdre."), 28, INK)
 		for i in o.size():
 			both(Game.bold if i == row else Game.light, Vector2(960, row_y(i) + 60), o[i][0], 46 if i == row else 38)
 			hot.append({"r": Rect2(260, row_y(i) - 2, 1400, 90), "f": func(): row = i; o[i][1].call(), "row": i})
@@ -341,7 +343,7 @@ func luck() -> void:
 func home_go(i: int) -> void:
 	row = i
 	match i:
-		0: _open(0)
+		0: _open(9 if Game.newcomer() and not main.testing else 0)
 		1: online({"tab": "maps"})
 		2: _open(6)
 		3: _open(2)
@@ -394,6 +396,10 @@ func change(r: int, d: int) -> void:
 		main.last_menu = sel
 		main.arrange_hud()
 		return
+	if r == 14:
+		main.play_sfx("select")
+		main.start_tuto()
+		return
 	if SLIDE.has(r):
 		var q: Array = SLIDE[r]
 		Game.opt[q[0]] = clampi(Game.opt[q[0]] + d * q[3], q[1], q[2])
@@ -421,6 +427,8 @@ func value(r: int) -> String:
 		return Game.t("Lancer")
 	if r == 11:
 		return Game.t("Personnaliser")
+	if r == 14:
+		return Game.t("Lancer")
 	return "%+d ms" % Game.opt.offset if r == 3 else str(Game.opt[SLIDE[r][0]])
 
 func _open(p: int) -> void:
@@ -602,7 +610,7 @@ func _input(e: InputEvent) -> void:
 				_open(main.menu_at if panel == 6 else 6)
 		KEY_L:
 			if panel in [0, 8] and not e.echo:
-				change(ROWS.size() - 1, 1)
+				change(13, 1)
 		KEY_S:
 			if panel in [0, 8] and not e.echo:
 				mute()
@@ -640,6 +648,8 @@ func _input(e: InputEvent) -> void:
 				_filter()
 			elif panel == 0:
 				_open(8)
+			elif panel == 9:
+				_open(8)
 			elif panel < 8:
 				_open(0 if panel in [3, 7] else main.menu_at)
 			elif not e.echo:
@@ -651,7 +661,7 @@ func _input(e: InputEvent) -> void:
 					var ord := SUN + MID + MOON
 					row = ord[posmod(ord.find(row) + d, ord.size())]
 				else:
-					row = posmod(row + d, [1, ROWS.size(), LINKS.size(), 1, 6, 1, rows_of().size() if panel == 6 else 1, 2, HOME.size()][panel])
+					row = posmod(row + d, [1, ROWS.size(), LINKS.size(), 1, 6, 1, rows_of().size() if panel == 6 else 1, 2, HOME.size(), 2][panel])
 				main.play_sfx("move")
 			else:
 				step(d)
@@ -714,7 +724,7 @@ func _cross(d: int) -> void:
 # ------------------------------------------------ mise en scène
 func row_y(i: int) -> float:
 	if panel == 1:
-		return 232.0 + i * 47.0 + GROUPS.keys().filter(func(k): return k > 0 and k <= i).size() * 24.0
+		return 226.0 + i * 43.5 + GROUPS.keys().filter(func(k): return k > 0 and k <= i).size() * 24.0
 	return 330.0 + i * 96.0
 
 ## Place de l'astre, sa taille et sa phase selon l'écran.
@@ -741,7 +751,7 @@ func _stage(dt: float) -> void:
 			r = 160.0
 			var m := Game.mod_mult()
 			k = clampf(m - 1.0, 0.0, 0.96) if m >= 1.0 else maxf(-0.96, (m - 1.0) / 0.8)
-		6, 7:
+		6, 7, 9:
 			p = Vector2(960, 200)
 			r = 60.0
 			k = 0.0
@@ -783,7 +793,7 @@ func _draw() -> void:
 		3: _draw_mods()
 		4: _draw_keys()
 		5: _draw_calib()
-		6, 7: _draw_list()
+		6, 7, 9: _draw_list()
 		8: _draw_home()
 	draw_set_transform(Vector2.ZERO)
 	if leaving and main.loading:
@@ -838,8 +848,11 @@ func _draw_home() -> void:
 	chip(1830.0 - Game.bold.get_string_size(ms, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x - 28.0, 268, ms, Game.opt.menu_music == 0, mute, true, 24)
 	tx(Game.bold, 1340, 316, Game.fit(Game.bold, s.title, 40, 490), 40, CHALK)
 	var nm := Game.diff_name(sel, diff)
-	tx(Game.light, 1340, 356, Game.fit(Game.light, nm, 28, 360), 28, fade(CHALK, 0.9))
-	tx(Game.bold, 1830, 356, "★ " + ("%.1f" % s.stats[s.order[diff]].star).replace(".", Game.dot()), 30, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
+	var sts := "★ " + ("%.1f" % s.stats[s.order[diff]].star).replace(".", Game.dot())
+	if Game.moon_star(sel, diff) > 0.0:
+		sts += Game.t("   Lune ") + ("%.1f" % Game.moon_star(sel, diff)).replace(".", Game.dot())
+	tx(Game.light, 1340, 356, Game.fit(Game.light, nm, 28, 470 - Game.bold.get_string_size(sts, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x), 28, fade(CHALK, 0.9))
+	tx(Game.bold, 1830, 356, sts, 30, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
 	var b := Game.best(sel, diff)
 	tx(Game.light, 1340, 398, Game.t("Pas encore de record") if b.is_empty() else Game.t("Record %s") % Game.thousands(int(b.score)), 26, fade(CHALK, 0.8))
 	badge(Vector2(1812, 390), b.get("rank", ""), 18)
@@ -869,8 +882,41 @@ func _draw_home() -> void:
 		x -= Game.bold.get_string_size(nl, HORIZONTAL_ALIGNMENT_LEFT, -1, 26).x + 28.0
 		chip(x, 820, nl, Game.opt.lang == k, func(): if Game.opt.lang != k: change(13, 1), true, 26)
 		x -= 12.0
+	_draw_since()
 	if not (leaving and main.loading):
 		_foot([[Game.t("Flèches choisir, changer de morceau"), Callable()]], [])
+
+## Depuis la dernière visite : places perdues, messages, nouvelles maps. Un clic y mène.
+func _draw_since() -> void:
+	Reseau.look()
+	var n := Reseau.news
+	var o := []
+	var p: Array = n.get("places", [])
+	if not p.is_empty():
+		var at := Reseau.spot(str(p[0].carte))
+		var nm: String = Game.songs[at[0]].title if not at.is_empty() else str(p[0].titre) if p[0].get("titre") else Game.t("une carte")
+		o.append([Game.t("%s t’a dépassé sur %s") % [p[0].pseudo, nm] if p.size() == 1 else Game.t("%d places perdues, dont %s") % [p.size(), nm], {"tab": "scores", "song": at[0], "diff": at[1]} if not at.is_empty() else {"tab": "maps", "q": nm}])
+	var c: Array = n.get("coms", [])
+	if not c.is_empty():
+		o.append([Game.t("%s a commenté %s") % [c[0].pseudo, c[0].titre] if c.size() == 1 else Game.t("%d commentaires sur tes maps") % c.size(), {"tab": "maps", "q": c[0].titre}])
+	if int(n.get("combien", 0)) > 0:
+		o.append([Game.nb(int(n.combien), "%d nouvelle map", "%d nouvelles maps") + " : " + ", ".join(n.maps.slice(0, 3).map(func(m): return m.titre)), {"tab": "maps"}])
+	if o.is_empty():
+		return
+	draw_rect(Rect2(1340, 858, 490, 2), fade(CHALK, 0.22))
+	tx(Game.light, 1340, 900, Game.t("Depuis ta dernière visite"), 26, GOLD)
+	chip(1784, 900, "×", false, Reseau.seen, true, 24)
+	for i in o.size():
+		var y := 944.0 + i * 42.0
+		var r := Rect2(1322, y - 30, 530, 41)
+		var over := r.has_point(_mouse())
+		if over:
+			pill(r, fade(CHALK, 0.12))
+		tx(Game.bold if over else Game.light, 1340, y, Game.fit(Game.bold, o[i][0], 24, 466), 24, ray() if over else CHALK)
+		tx(Game.bold, 1830, y, "›", 25, ray(), HORIZONTAL_ALIGNMENT_RIGHT)
+		hot.append({"r": r, "f": func():
+			Reseau.seen()
+			online(o[i][1])})
 
 func _draw_songs() -> void:
 	tx(Game.bold, 88, 122, Game.t("Morceaux"), 68, INK)
@@ -997,12 +1043,18 @@ func _draw_right(s: Dictionary) -> void:
 			pill(r, fade(CHALK, 0.12))
 		var f: Font = Game.bold if on else Game.light
 		var nm := Game.diff_name(sel, d)
-		if on:
+		if s.order[d] == "facile" and not s.gates.is_empty():
+			tx(mid if on else Game.light, 1344, y + 13, Game.t("impossible de perdre"), 21, fade(c, 0.9))
+			tx(f, 1344, y - 12, nm, 36, c)
+		elif on:
 			_draw_name(nm, y, c)
 		else:
 			var z := Game.fit_size(f, nm, 34, 26, 370)
 			tx(f, 1344, y - 2, Game.fit(f, nm, z, 370), z, c)
-		tx(Game.bold, 1828, y - 1, "★ " + ("%.1f" % (s.stats[s.order[d]].star * hard)).replace(".", Game.dot()), 34 if on else 30, c if on or sp == 1.0 else GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		var moon := Game.moon_star(sel, d)
+		tx(Game.bold, 1828, y - (10 if moon > 0.0 else 1), "★ " + ("%.1f" % (s.stats[s.order[d]].star * hard)).replace(".", Game.dot()), 34 if on else 30, c if on or sp == 1.0 else GOLD, HORIZONTAL_ALIGNMENT_RIGHT)
+		if moon > 0.0:     # l'autre côté est plus fourni : autant le savoir avant d'appuyer sur Espace
+			tx(mid if on else Game.light, 1828, y + 12, Game.t("Lune ") + ("%.1f" % (moon * hard)).replace(".", Game.dot()), 21, fade(c, 0.9), HORIZONTAL_ALIGNMENT_RIGHT)
 		hot.append({"r": r, "f": set_diff.bind(d)})
 	# les chiffres de la carte, à la vitesse choisie
 	var st: Dictionary = s.stats[s.order[diff]]
@@ -1013,7 +1065,7 @@ func _draw_right(s: Dictionary) -> void:
 		tx(Game.bold, x, 538, vals[k][1], Game.fit_size(Game.bold, vals[k][1], 32, 22, 130), CHALK if sp == 1.0 or k == 2 else GOLD)
 	draw_rect(Rect2(1340, 564, 490, 2), fade(CHALK, 0.22))
 	var b := Game.best(sel, diff)
-	var best_pp := Game.t("%d pp au mieux") % roundi(Game.pp(Game.star_of(sel, diff), 100.0, true, Game.opt.mods, Game.opt.rate)) if Game.gives_pp(sel, diff) and not Game.opt.auto else ""
+	var best_pp := Game.t("%d pp au mieux") % roundi(Game.pp(maxf(Game.star_of(sel, diff), Game.moon_star(sel, diff)), 100.0, true, Game.opt.mods, Game.opt.rate, 1.0)) if Game.gives_pp(sel, diff) and not Game.opt.auto else ""
 	if b.is_empty():
 		tx(Game.light, 1340, 616, Game.t("Pas encore de record"), 28, fade(CHALK, 0.8))
 		if best_pp != "":

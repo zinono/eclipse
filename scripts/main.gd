@@ -36,6 +36,8 @@ var crown := 0.0
 var crown_to := 0.0
 var cx := 0.69
 var cx_to := 0.69
+var rayon := 1.0
+var rayon_to := 1.0
 var clock := 0.0
 var preview_id := -1
 var busy := false
@@ -562,6 +564,29 @@ func test_level(st: Dictionary) -> void:
 		p.setup(i, Game.songs[i].order.find(st.n.cur))
 		return p)
 
+## Initiation, sur la musique du premier morceau et sans modificateur.
+func start_tuto() -> void:
+	if busy:
+		return
+	if Game.held.is_empty():
+		Game.held = {"rate": Game.opt.rate, "mods": Game.opt.mods, "auto": Game.opt.auto}
+	Game.opt.rate = 100
+	Game.opt.mods = []
+	Game.opt.auto = false
+	Game.practice = 0
+	swap(func():
+		preview_id = -1
+		pending = false
+		cx_to = 0.5
+		_calm()
+		phase_to = 0.0
+		crown_to = 0.0
+		load_song(0)
+		var p := _new("res://scripts/play.gd")
+		p.tuto = load("res://scripts/initiation.gd").new()
+		p.setup(0, 0)
+		return p)
+
 ## Placement du HUD, sur une démo du premier morceau.
 func arrange_hud() -> void:
 	if busy:
@@ -606,6 +631,7 @@ func show_results(r: Dictionary) -> void:
 
 func _calm() -> void:
 	set_scene(0)
+	rayon_to = 1.0
 	heat_to = 0.0
 	montee_to = 0.0
 	muffle_to = 0.0
@@ -625,6 +651,7 @@ func _process(dt: float) -> void:
 	crown = lerpf(crown, crown_to, 1.0 - exp(-dt * 6.0))
 	intensity = lerpf(intensity, intensity_to, 1.0 - exp(-dt * 2.0))
 	cx = lerpf(cx, cx_to, 1.0 - exp(-dt * 4.0))
+	rayon = lerpf(rayon, rayon_to, 1.0 - exp(-dt * 4.0))
 	beat *= exp(-dt * 7.0)
 	for i in 32:
 		var lo := 45.0 * pow(2.0, i * 0.25)
@@ -675,4 +702,5 @@ func _process(dt: float) -> void:
 	bg.set_shader_parameter("intensity", intensity * (0.6 if light() else 1.0))
 	bg.set_shader_parameter("crown", crown)
 	bg.set_shader_parameter("cx", cx)
+	bg.set_shader_parameter("rayon", rayon)
 	bg.set_shader_parameter("clock", clock)
