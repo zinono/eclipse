@@ -130,9 +130,9 @@ func _ready() -> void:
 	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cl.add_child(veil)
 	var args := OS.get_cmdline_user_args()
-	if args.has("--sim") or args.has("--ui") or args.has("--shots") or args.has("--perf") or args.has("--import") or args.has("--son"):
+	if args.has("--sim") or args.has("--ui") or args.has("--shots") or args.has("--perf") or args.has("--import") or args.has("--son") or args.has("--editeur"):
 		testing = true
-		var t: Node = load("res://scripts/essais_son.gd" if args.has("--son") else "res://scripts/mesure.gd" if args.has("--perf") else ("res://scripts/essais_import.gd" if args.has("--import") else "res://scripts/essais.gd")).new()
+		var t: Node = load("res://scripts/essais_editeur.gd" if args.has("--editeur") else "res://scripts/essais_son.gd" if args.has("--son") else "res://scripts/mesure.gd" if args.has("--perf") else ("res://scripts/essais_import.gd" if args.has("--import") else "res://scripts/essais.gd")).new()
 		t.main = self
 		add_child(t)
 		return
@@ -199,14 +199,15 @@ func note_times(i: int) -> Array:
 
 func _info(i: int) -> Dictionary:
 	var s: Dictionary = Game.songs[i]
-	return {"id": s.id, "kind": s.kind, "audio": s.get("audio", ""), "charts": s.get("charts")}
+	return {"id": s.id, "kind": s.kind, "base": s.get("base", ""), "audio": s.get("audio", ""), "charts": s.get("charts")}
 
 ## Lit les pistes et les notes d'un morceau ; appelé hors du fil principal.
 static func _fetch(s: Dictionary) -> Array:
 	var st := []
-	if s.kind == "original":
+	var src := Game.stems_of(s)
+	if src != "":
 		for n in ["base", "soleil", "lune"]:
-			st.append(load("res://audio/%s_%s.wav" % [s.id, n]))
+			st.append(load("res://audio/%s_%s.wav" % [src, n]))
 	else:
 		st.append(Game.stream_of(s))
 	if st.has(null):
@@ -343,7 +344,8 @@ func _use(i: int, made: Array, p: Array, from: float) -> void:
 	music.pitch_scale = pitch
 	music.stream_paused = false
 	music.volume_db = 0.0
-	if Game.songs[i].kind != "original":
+	var src := Game.stems_of(Game.songs[i])
+	if src == "":
 		stems = null
 		music.stream = Game.stream_of(Game.songs[i]) if made.is_empty() else made[0]
 		return
@@ -351,7 +353,7 @@ func _use(i: int, made: Array, p: Array, from: float) -> void:
 	stems.stream_count = 3
 	var k := 0
 	for n in ["base", "soleil", "lune"]:
-		stems.set_sync_stream(k, load("res://audio/%s_%s.wav" % [Game.songs[i].id, n]) if made.is_empty() else made[k])
+		stems.set_sync_stream(k, load("res://audio/%s_%s.wav" % [src, n]) if made.is_empty() else made[k])
 		k += 1
 	set_stem(1, 1.0)
 	set_stem(2, 0.0)
@@ -438,6 +440,65 @@ func start_song(i: int, d: int) -> void:
 		var p := _new("res://scripts/play.gd")
 		p.setup(i, d)
 		return p)
+
+## Les trois pistes d'un morceau d'origine, ensemble.
+func mixed(id: String) -> AudioStream:
+	var s := AudioStreamSynchronized.new()
+	s.stream_count = 3
+	for k in 3:
+		s.set_sync_stream(k, load("res://audio/%s_%s.wav" % [id, ["base", "soleil", "lune"][k]]))
+	return s
+
+## Ouvre l'éditeur sur un niveau modifiable.
+func edit_level(id: String) -> bool:
+	var n = load("res://scripts/niveau.gd").new()
+	if busy or Game.index_of(id) < 0 or not n.open(id):
+		return false
+	show_editor({"n": n})
+	return true
+
+func show_editor(st: Dictionary) -> void:
+	swap(func():
+		preview_id = -1
+		pending = false
+		music.stop()
+		_calm()
+		phase_to = 0.0
+		crown_to = 0.0
+		var s := _new("res://scripts/editeur.gd")
+		s.st = st
+		return s)
+
+## Vraie partie à partir de la position de l'éditeur, sans modificateur ni score enregistré.
+func test_level(st: Dictionary) -> void:
+	if busy:
+		return
+	var i := Game.index_of(st.n.id)
+	Game.songs[i] = st.n.song()
+	if Game.held.is_empty():
+		Game.held = {"rate": Game.opt.rate, "mods": Game.opt.mods, "auto": Game.opt.auto}
+	Game.opt.rate = 100
+	Game.opt.mods = []
+	Game.opt.auto = false
+	Game.practice = 0
+	swap(func():
+		_calm()
+		cx_to = 0.5
+		crown_to = 0.0
+		_use(i, [st.stream] if st.has("stream") else [], [1.0, 1.0], 0.0)
+		var p := _new("res://scripts/play.gd")
+		p.essai = st
+		p.setup(i, Game.songs[i].order.find(st.n.cur))
+		return p)
+
+func end_test(r: Dictionary, st: Dictionary) -> void:
+	if busy:
+		return
+	Game.opt.merge(Game.held, true)
+	Game.held = {}
+	if r.counts[0] + r.counts[1] + r.counts[2] + r.counts[3] > 0:
+		st.say = Game.t("Essai : %s de précision, %d ratés") % [(Game.t("%.2f %%") % r.acc).replace(".", Game.dot()), r.counts[3]]
+	show_editor(st)
 
 func show_results(r: Dictionary) -> void:
 	swap(func():

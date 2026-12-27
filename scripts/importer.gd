@@ -5,14 +5,19 @@ signal done(ids, report)
 const DIR := "user://morceaux"
 const AUDIO := ["mp3", "ogg", "wav"]
 var bad_tempo := 0
+const NIVEAU := preload("res://scripts/niveau.gd")
+var mode := ""               # "auto" ou "vide" : une musique devient un niveau modifiable
+var waiting: Array = []      # niveaux reçus plus récents que les nôtres, à confirmer
 const ANALYSE := preload("res://scripts/analyse.gd")
 var thread: Thread
 var busy := false
 
-func start(paths: PackedStringArray) -> void:
+func start(paths: PackedStringArray, as_level := "") -> void:
 	if busy:
 		return
 	busy = true
+	mode = as_level
+	waiting = []
 	thread = Thread.new()
 	thread.start(_work.bind(paths))
 
@@ -34,6 +39,7 @@ func _end(ids: Array, rep: Array) -> void:
 	thread.wait_to_finish()
 	thread = null
 	busy = false
+	mode = ""
 	Game.load_library()
 	done.emit(ids, rep)
 
@@ -55,6 +61,8 @@ func import_path(p: String) -> Dictionary:
 		for f in z.get_files():
 			if f.get_extension().to_lower() in ["osu", "qua", "sm", "ssc", "mp3", "ogg", "wav", "jpg", "jpeg", "png"]:
 				files[f] = [z, f]     # lu seulement au moment voulu : les packs peuvent être énormes
+	elif ext == "eclipse":
+		return _receive(p)
 	elif ext in AUDIO:
 		return _auto(p.get_file().get_basename(), ext, FileAccess.get_file_as_bytes(p), p.get_file())
 	elif ext in ["osu", "qua", "sm", "ssc"]:
@@ -137,7 +145,9 @@ func _auto(title: String, ext: String, bytes: PackedByteArray, src: String) -> D
 	_tell(Game.t("Création de la carte de ") + title)
 	var an = ANALYSE.new()
 	an.run(stream)
-	var s: Dictionary = an.auto_song()
+	var s: Dictionary = an.auto_song(mode == "vide")
+	if mode != "":
+		return _level(s, an, title, ext, bytes, src)
 	if s.charts.normal.soleil.size() < 12:
 		return {"ids": [], "errors": [src + Game.t(" : pas assez de rythme détecté")]}
 	s.kind = "auto"
@@ -150,6 +160,56 @@ func _auto(title: String, ext: String, bytes: PackedByteArray, src: String) -> D
 	s.genre = s.artist if s.artist != "" else "Carte automatique"
 	s.mapper = ""
 	return {"ids": [_store(s, an, ext, bytes, [], -1.0)], "errors": []}
+
+## Niveau modifiable à partir d'une musique : tempo et décor détectés, notes au choix.
+func _level(s: Dictionary, an, title: String, ext: String, bytes: PackedByteArray, src: String) -> Dictionary:
+	title = title.replace("_", " ").strip_edges()
+	s.title = title
+	if title.contains(" - "):
+		s.artist = title.get_slice(" - ", 0)
+		s.title = title.substr(title.find(" - ") + 3)
+	s.timing = [[an.phase, 60.0 / an.bpm]]
+	s.mapper = Game.opt.auteur
+	if mode == "vide":
+		s.order = ["normal"]
+		s.charts = {"normal": {"soleil": [], "lune": []}}
+		s.gates = []
+	var h: float = (title.hash() % 1000) / 1000.0
+	s.colors = [Color.from_hsv(h, 0.68, 1.0).to_html(false), Color.from_hsv(fposmod(h + 0.3, 1.0), 0.6, 0.95).to_html(false)]
+	s.preview = an.length * 0.35
+	var n = NIVEAU.made(NIVEAU.propre(s), an.length, "", ext)
+	if not n.install(bytes):
+		return {"ids": [], "errors": [src + Game.t(" : enregistrement impossible")]}
+	an.keep(NIVEAU.path_of(n.id).path_join("analyse.bin"))
+	return {"ids": [n.id], "errors": []}
+
+## Niveau reçu d'un autre joueur. Une version plus récente d'un niveau déjà présent attend une confirmation.
+func _receive(p: String) -> Dictionary:
+	var r := NIVEAU.unpack(p)
+	if r.is_empty():
+		return {"ids": [], "errors": [p.get_file() + Game.t(" : niveau abîmé ou refusé")]}
+	var n = r.niveau
+	var here = NIVEAU.read(NIVEAU.path_of(n.id).path_join("song.json"))
+	if here is Dictionary:
+		if here.get("kind") != "perso" or int(here.get("rev", 0)) >= r.rev:
+			return {"ids": [], "errors": [n.e.title + Game.t(" : tu as déjà cette version, ou une plus récente")]}
+		waiting.append(r)
+		return {"ids": [], "errors": []}
+	if not n.install(r.bytes, r.rev):
+		return {"ids": [], "errors": [p.get_file() + Game.t(" : enregistrement impossible")]}
+	return {"ids": [n.id], "errors": []}
+
+## Remplace par les versions reçues ; les nôtres restent dans le dossier « versions ».
+func accept() -> Array:
+	var ids := []
+	for r in waiting:
+		NIVEAU.keep_version(r.niveau.id)
+		r.niveau.drop_draft()
+		if r.niveau.install(r.bytes, r.rev):
+			ids.append(r.niveau.id)
+	waiting = []
+	Game.load_library()
+	return ids
 
 func _store(s: Dictionary, an, ext: String, bytes: PackedByteArray, pal: Array, preview: float) -> String:
 	# l'audio fait partie de l'identité : les versions accélérées d'un même titre coexistent

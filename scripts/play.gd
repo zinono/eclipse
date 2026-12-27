@@ -56,7 +56,11 @@ var first_note := 0.0
 var regrip := -9.0
 var errs: Array = []
 var guided := false         # carte importée : le décor change seul, les notes restent celles de l'auteur
+var essai := {}              # essai depuis l'éditeur : son état, à rendre en sortant
 var vside := 0
+var easy := false
+var tender := false          # erreurs un peu moins punies
+var still := false           # piste presque droite
 var scenes: Array = []
 var roll := 0.0
 var punch := 0.0
@@ -104,9 +108,13 @@ func setup(i: int, d: int) -> void:
 	diff = d
 	song = Game.songs[i]
 	spb = 60.0 / song.bpm
-	guided = song.kind == "carte"
+	# sans bifurcation, un niveau perso se joue comme une carte importée
+	guided = song.kind == "carte" or (song.kind == "perso" and song.gates.is_empty())
+	easy = song.order[d] == "facile" and not guided
+	tender = d < 2 if song.kind == "carte" else song.order[d] in ["facile", "normal"]
+	still = easy or (song.kind == "carte" and d == 0)
 	beats = song.beats
-	win = 1.25 if d == 0 and not guided else 1.0
+	win = 1.25 if easy else 1.0
 	rate = Game.opt.rate / 100.0
 	mod_mult = Game.mod_mult()
 	win *= rate * (1.4 if Game.mod("EZ") else (0.7 if Game.mod("HR") else 1.0))
@@ -116,7 +124,7 @@ func setup(i: int, d: int) -> void:
 	lamp = Game.mod("FL")
 	sudden = Game.mod("SD")
 	practice = clampi(Game.practice, 0, song.sections.size())
-	nofail = (Game.mod("NF") or practice > 0 or (d == 0 and not guided)) and not sudden
+	nofail = (Game.mod("NF") or practice > 0 or easy) and not sudden
 	if Game.opt.track == 1:
 		flat = true
 		persp = 0.7
@@ -147,6 +155,14 @@ func setup(i: int, d: int) -> void:
 	charge = clampf(400.0 / total, 0.15, 2.6)
 	heal = clampf(420.0 / total, 0.2, 1.0)
 	first_note = c0[0][0] if not c0.is_empty() else 0.0
+	if not essai.is_empty():
+		nofail = true
+		if essai.now > 1.0:
+			_jump(essai.now - 1.5)
+		if not guided and essai.side == 1:
+			side = 1
+			seg_side.fill(1)
+			main.phase_to = 1.0
 	if practice > 0:
 		var q: Dictionary = song.sections[practice - 1]
 		if practice < song.sections.size():
@@ -257,7 +273,10 @@ func _process(dt: float) -> void:
 		retry += dt
 		if retry >= RETRY:
 			finished = true
-			main.start_song(song_i, diff)
+			if essai.is_empty():
+				main.start_song(song_i, diff)
+			else:
+				main.test_level(essai)
 			return
 	if paused:
 		if resume_in > 0.0:
@@ -483,7 +502,7 @@ func _judge(j: int, n: Dictionary, d: float, rel := false) -> void:
 			main.aberr = maxf(main.aberr, 0.8 * main.force())
 			main.heat_to = 0.0
 		if not nofail:
-			life -= (5.0 if diff < 2 else 6.0) * (1.4 if side == 1 else 1.0) * hurt * (0.6 if rel else 1.0)
+			life -= (5.0 if tender else 6.0) * (1.4 if side == 1 else 1.0) * hurt * (0.6 if rel else 1.0)
 		if sudden:
 			life = 0.0
 		shake = 1.0
@@ -599,7 +618,9 @@ func result() -> Dictionary:
 
 func _finish() -> void:
 	finished = true
-	if not simulated:
+	if not essai.is_empty():
+		main.end_test(result(), essai)
+	elif not simulated:
 		main.show_results(result())
 
 func _input(e: InputEvent) -> void:
@@ -608,6 +629,11 @@ func _input(e: InputEvent) -> void:
 	var k: int = e.physical_keycode if e.physical_keycode != 0 else e.keycode
 	if k == KEY_BACKSPACE and not Game.opt.binds.has(k):
 		retry = 0.0 if e.pressed and not paused else -1.0
+		return
+	if not essai.is_empty() and k in [KEY_ESCAPE, KEY_F5]:
+		if e.pressed and not main.busy:
+			finished = true
+			main.end_test(result(), essai)
 		return
 	if paused and resume_in > 0.0:
 		var l: int = Game.opt.binds.find(k)
@@ -685,7 +711,7 @@ func _pause() -> void:
 			pressed[l] = false
 
 func _notification(w: int) -> void:
-	if w == NOTIFICATION_APPLICATION_FOCUS_OUT and main and not main.testing and not simulated and (not paused or resume_in > 0.0) and not dead and not finished and not auto and is_inside_tree():
+	if w == NOTIFICATION_APPLICATION_FOCUS_OUT and main and not main.testing and not simulated and (not paused or resume_in > 0.0) and not dead and not finished and not auto and essai.is_empty() and is_inside_tree():
 		_pause()
 
 func _sfx(n: String, vol := 1.0) -> void:
@@ -712,7 +738,7 @@ func _animate(dt: float) -> void:
 	shown_score = lerpf(shown_score, score, 1.0 - exp(-dt * 14.0))
 	combo_pop *= exp(-dt * 11.0)
 	shake *= exp(-dt * 10.0)
-	bend = lerpf(bend, sin(t * PI / (spb * 16.0)) * 230.0 * main.intensity * main.force() * (0.4 if diff == 0 else 1.0), 1.0 - exp(-dt * 3.0))
+	bend = lerpf(bend, sin(t * PI / (spb * 16.0)) * 230.0 * main.intensity * main.force() * (0.4 if still else 1.0), 1.0 - exp(-dt * 3.0))
 	roll *= exp(-dt * 1.7)
 	punch *= exp(-dt * 8.0)
 	var mv: float = 0.0 if flat else main.force()
@@ -1000,7 +1026,7 @@ func _hud() -> void:
 	if mu > 1.0:
 		_text(hud, Game.bold, Vector2(1850, 212), "×" + ("%.1f" % mu).replace(".0", "").replace(".", Game.dot()), 44, accent(), HORIZONTAL_ALIGNMENT_RIGHT)
 	_text(hud, Game.bold, Vector2(70, 100), Game.fit(Game.bold, song.title, 40, 640), 40, ink, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Démo") if auto else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
+	_text(hud, Game.light, Vector2(70, 138), Game.fit(Game.light, Game.diff_name(song_i, diff), 26, 560) + (Game.t("   Essai, Échap pour revenir") if not essai.is_empty() else "") + (Game.t("   Démo") if auto else "") + (Game.t("   Entraînement") if practice > 0 else ""), 26, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_LEFT)
 	hud.draw_rect(Rect2(0, 0, 1920, 5), _a(Color.WHITE, 0.08))
 	hud.draw_rect(Rect2(0, 0, 1920 * clampf(t / song.duration, 0, 1), 5), accent())
 	_text(hud, Game.light, Vector2(640, 985), Game.t("Vie"), 24, _a(ink, 0.7), HORIZONTAL_ALIGNMENT_RIGHT)

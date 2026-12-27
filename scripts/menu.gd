@@ -2,7 +2,9 @@ extends "res://scripts/eclipse.gd"
 ## Choix du morceau et de la difficulté, réglages, import.
 var sel := 0
 var diff := 1
-var panel := 0            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage
+var panel := 0            # 0 morceaux, 1 réglages, 2 import, 3 modificateurs, 4 touches, 5 calibrage, 6 création, 7 niveau reçu déjà présent
+var editing := false       # le niveau importé s'ouvre aussitôt dans l'éditeur
+const NIVEAU := preload("res://scripts/niveau.gd")
 var view: Array = []      # morceaux affichés, après recherche et tri
 var query := ""
 var typing := false
@@ -98,9 +100,14 @@ func import_files(files: PackedStringArray) -> void:
 	if Importer.busy:
 		_status(Game.t("Un import est déjà en cours"))
 		return
-	panel = 2
+	var as_level := ""
+	editing = panel == 6 and Array(files).any(func(f): return f.get_extension().to_lower() in Importer.AUDIO)
+	if editing:
+		as_level = "vide" if row == rows_of().size() - 1 else "auto"
+	else:
+		panel = 2
 	_status(Game.t("Import en cours"))
-	Importer.start(files)
+	Importer.start(files, as_level)
 
 func _imported(ids: Array, errors: Array) -> void:
 	var s := ""
@@ -121,6 +128,80 @@ func _imported(ids: Array, errors: Array) -> void:
 	if panel != 5:
 		main.preview_id = -1
 		main.preview(sel)
+	if not Importer.waiting.is_empty():
+		_open(7)
+	elif editing and not ids.is_empty() and panel in [0, 6]:
+		_edit(ids[0])
+	editing = false
+
+# ------------------------------------------------ éditeur de niveaux
+func _edit(id: String) -> void:
+	if id != "" and not main.busy and not Importer.busy:
+		if main.edit_level(id):
+			leaving = true
+			main.play_sfx("select")
+		else:
+			_status(Game.t("Ce niveau est illisible"))
+
+func edit() -> void:
+	if Game.songs[sel].kind == "perso":
+		_edit(Game.songs[sel].id)
+	else:
+		_open(6)
+
+func _copy(empty: bool) -> void:
+	if main.busy or Importer.busy:
+		return
+	var id := NIVEAU.copie(sel, empty)
+	if id == "":
+		_status(Game.t("Copie impossible"))
+		return
+	Game.load_library()
+	sel = Game.index_of(id)
+	query = ""
+	_reset()
+	_edit(id)
+
+func rows_of() -> Array:
+	if panel == 7:
+		return [[Game.t("Remplacer par la version reçue"), _accept], [Game.t("Garder la mienne"), _open.bind(0)]]
+	var s := Game.fit(Game.bold, Game.songs[sel].title, 44, 420)
+	var o := []
+	if Game.songs[sel].kind == "perso":
+		o.append([Game.t("Modifier « %s »") % s, edit])
+	o.append([Game.t("Copier « %s » et la modifier") % s, _copy.bind(false)])
+	o.append([Game.t("Carte vide sur cette musique"), _copy.bind(true)])
+	o.append([Game.t("Nouvelle musique, notes automatiques"), _pick])
+	o.append([Game.t("Nouvelle musique, carte vide"), _pick])
+	return o
+
+func _pick() -> void:
+	DisplayServer.file_dialog_show(Game.t("Choisir une musique"), OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+		PackedStringArray([Game.t("*.mp3,*.ogg,*.wav;Musiques")]),
+		func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): import_files(paths))
+
+func _accept() -> void:
+	var ids: Array = Importer.accept()
+	_open(0)
+	if not ids.is_empty():
+		sel = Game.index_of(ids[0])
+		query = ""
+		_reset()
+		main.preview_id = -1
+		main.preview(sel)
+		_status(Game.t("Niveau mis à jour"))
+
+func _draw_list() -> void:
+	tx(Game.bold, 90, 150, Game.t("Créer un niveau") if panel == 6 else Game.t("Niveau déjà présent"), 84, INK)
+	if panel == 7:
+		tx(mid, 92, 200, Game.t("« %s » : une version plus récente vient d’arriver") % Importer.waiting[0].niveau.e.title, 28, INK)
+	var o := rows_of()
+	for i in o.size():
+		both(Game.bold if i == row else Game.light, Vector2(960, row_y(i) + 60), o[i][0], 46 if i == row else 38)
+		hot.append({"r": Rect2(260, row_y(i) - 2, 1400, 90), "f": func(): row = i; o[i][1].call(), "row": i})
+	if panel == 6:
+		both(Game.light, Vector2(960, 910), Game.t("Tu peux aussi glisser une musique ici"), 28)
+	_foot([[Game.t("Flèches choisir"), Callable()]], [[Game.t("Entrée valider"), Callable()], [Game.t("Échap retour"), _open.bind(0)]])
 
 func _process(dt: float) -> void:
 	real += dt
@@ -204,7 +285,7 @@ func open_link(i: int) -> void:
 		OS.shell_open(LINKS[i][1])
 		return
 	DisplayServer.file_dialog_show(Game.t("Importer des musiques ou des cartes"), OS.get_system_dir(OS.SYSTEM_DIR_DOWNLOADS), "", false, DisplayServer.FILE_DIALOG_MODE_OPEN_FILES,
-		PackedStringArray([Game.t("*.osz,*.qp,*.zip,*.smzip,*.osu,*.qua,*.sm,*.ssc,*.mp3,*.ogg,*.wav;Musiques et cartes")]),
+		PackedStringArray([Game.t("*.eclipse,*.osz,*.qp,*.zip,*.smzip,*.osu,*.qua,*.sm,*.ssc,*.mp3,*.ogg,*.wav;Musiques et cartes")]),
 		func(ok: bool, paths: PackedStringArray, _f: int): if ok and not paths.is_empty(): import_files(paths))
 
 func change(r: int, d: int) -> void:
@@ -392,6 +473,12 @@ func _input(e: InputEvent) -> void:
 		KEY_U:
 			if panel == 0 and not e.echo and Maj.state not in ["", "charge"]:
 				Maj.act()
+		KEY_E:
+			if panel == 0 and not e.echo:
+				edit()
+		KEY_N:
+			if panel in [0, 6] and not e.echo:
+				_open(6 if panel == 0 else 0)
 		KEY_L:
 			if panel == 0 and not e.echo:
 				change(10, 1)
@@ -414,7 +501,7 @@ func _input(e: InputEvent) -> void:
 			if panel == 0 and not e.echo and not Importer.busy:
 				remove()
 		KEY_ESCAPE:
-			if panel >= 4:
+			if panel in [4, 5]:
 				_open(1)
 			elif panel > 0:
 				_open(0)
@@ -430,7 +517,7 @@ func _input(e: InputEvent) -> void:
 					var ord := SUN + MID + MOON
 					row = ord[posmod(ord.find(row) + d, ord.size())]
 				else:
-					row = posmod(row + d, [1, ROWS.size(), LINKS.size(), 1, 6, 1][panel])
+					row = posmod(row + d, [1, ROWS.size(), LINKS.size(), 1, 6, 1, rows_of().size() if panel == 6 else 1, 2][panel])
 				main.play_sfx("move")
 			else:
 				step(d)
@@ -463,6 +550,8 @@ func _input(e: InputEvent) -> void:
 					change_mod(row, 1)
 			elif panel == 4:
 				waiting = row
+			elif panel >= 6:
+				rows_of()[row][1].call()
 			elif panel == 2:
 				open_link(row)
 			else:
@@ -511,6 +600,10 @@ func _stage(dt: float) -> void:
 			r = 160.0
 			var m := Game.mod_mult()
 			k = clampf(m - 1.0, 0.0, 0.96) if m >= 1.0 else maxf(-0.96, (m - 1.0) / 0.8)
+		6, 7:
+			p = Vector2(960, 200)
+			r = 60.0
+			k = 0.0
 		5:
 			p = Vector2(960, 300)
 			r = 130.0
@@ -546,6 +639,7 @@ func _draw() -> void:
 		3: _draw_mods()
 		4: _draw_keys()
 		5: _draw_calib()
+		6, 7: _draw_list()
 	draw_set_transform(Vector2.ZERO)
 	if leaving and main.loading:
 		both(Game.bold, Vector2(960, 976), Game.t("Préparation du son  %d %%") % int(100 * (main.job_run.progress if main.job_run else 0.0)), 28)
@@ -592,8 +686,8 @@ func _draw_songs() -> void:
 		big -= 6
 	both(Game.bold, Vector2(960, 860), Game.fit(Game.bold, s.title, big, 1560), big, sl)
 	var sp: float = Game.opt.rate / 100.0     # tout s'affiche à la vitesse choisie
-	var info := "%s, %s BPM, %d:%02d" % [Game.fit(Game.light, Game.t(s.genre) if s.kind != "carte" else s.genre, 30, 420), Game.bpm_text(s.bpm * sp), int(s.duration / sp) / 60, int(s.duration / sp) % 60]
-	if s.kind == "carte" and s.mapper != "":
+	var info := "%s, %s BPM, %d:%02d" % [Game.fit(Game.light, Game.t(s.genre) if s.kind == "auto" else s.genre, 30, 420), Game.bpm_text(s.bpm * sp), int(s.duration / sp) / 60, int(s.duration / sp) % 60]
+	if s.kind in ["carte", "perso"] and s.mapper != "":
 		info += Game.t(", carte de ") + Game.fit(Game.light, s.mapper, 30, 300)
 	elif s.kind == "auto":
 		info += Game.t(", carte automatique")
@@ -602,7 +696,7 @@ func _draw_songs() -> void:
 	_side(true)
 	_draw_right(s)
 	if not (leaving and main.loading):
-		_foot([[Game.t("F chercher"), _search], [Game.t("T trier"), _sort], [Game.t("I importer"), _open.bind(2)], [Game.t("Suppr retirer"), remove]], [[Game.t("M modificateurs"), _open.bind(3)], [Game.t("Tab réglages"), _open.bind(1)], [Game.t("Entrée jouer"), go]])
+		_foot([[Game.t("F chercher"), _search], [Game.t("T trier"), _sort], [Game.t("I importer"), _open.bind(2)], [Game.t("Suppr retirer"), remove], [Game.t("E éditer"), edit], [Game.t("N créer"), _open.bind(6)]], [[Game.t("M modificateurs"), _open.bind(3)], [Game.t("Tab réglages"), _open.bind(1)], [Game.t("Entrée jouer"), go]])
 
 ## Nom de difficulté choisi : réduit pour tenir, puis coupé sur deux lignes.
 func _draw_name(s: String, y: float, c: Color) -> void:
@@ -649,8 +743,8 @@ func _draw_right(s: Dictionary) -> void:
 	if b.is_empty():
 		tx(Game.light, 1340, 534, Game.t("Pas encore de record"), 30, fade(CHALK, 0.8))
 	else:
-		var old := Game.outdated(sel, b)
-		tx(Game.light, 1340, 534, Game.t("Ancien barème") if old else Game.t("Record"), 28, fade(CHALK, 0.8))
+		var old := Game.outdated(sel, b, diff)
+		tx(Game.light, 1340, 534, (Game.t("Ancienne carte") if s.kind == "perso" else Game.t("Ancien barème")) if old else Game.t("Record"), 28, fade(CHALK, 0.8))
 		tx(Game.bold, 1830, 536, Game.thousands(int(b.score)), 46, CHALK, HORIZONTAL_ALIGNMENT_RIGHT)
 		tx(Game.light, 1830, 580, Game.t("Rang %s, %s %%%s") % [b.rank, ("%.2f" % b.acc).replace(".", Game.dot()), "" if old or b.get("mods", "") == "" else ", " + b.mods], 26, fade(CHALK, 0.8), HORIZONTAL_ALIGNMENT_RIGHT)
 	tx(Game.light, 1340, 630, Game.t("%d notes, %s par seconde") % [st.n, ("%.1f" % (st.nps * sp)).replace(".", Game.dot())], 26, fade(CHALK, 0.8) if sp == 1.0 else GOLD)
@@ -694,7 +788,7 @@ func _draw_keys() -> void:
 
 func _draw_import() -> void:
 	tx(Game.bold, 90, 150, Game.t("Importer"), 84, INK)
-	for q in [[290, Game.t("Cartes 4 touches"), ".osz   .qp   .zip   .sm", Game.t("Notes d’origine, décor automatique")], [470, Game.t("Musique seule"), ".mp3   .ogg   .wav", Game.t("Une carte est créée pour toi")]]:
+	for q in [[290, Game.t("Cartes 4 touches"), ".osz   .qp   .zip   .sm", Game.t("Notes d’origine, décor automatique")], [440, Game.t("Musique seule"), ".mp3   .ogg   .wav", Game.t("Une carte est créée pour toi")], [590, Game.t("Niveaux ÉCLIPSE"), ".eclipse", Game.t("Reçus d’un autre joueur")]]:
 		tx(Game.bold, 90, q[0], q[1], 40, INK)
 		tx(Game.bold, 90, q[0] + 46, q[2], 30, INK)
 		tx(mid, 90, q[0] + 86, q[3], 26, soft())

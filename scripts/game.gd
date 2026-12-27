@@ -22,9 +22,10 @@ const SORTS := ["Titre", "Récents", "Difficulté", "BPM", "Record"]
 const ANGLAIS := preload("res://scripts/anglais.gd")
 const BAREME := 3            # version du calcul des scores
 
-var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "lang": 0, "hitset": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
+var opt := {"speed": 6, "offset": 0, "music": 8, "hits": 5, "fx": 1, "motion": 1, "track": 0, "lang": 0, "auteur": "", "aide": 0, "hitset": 0, "rate": 100, "pitch": 7, "pitch_v": 1, "sort": 0, "mods": [], "binds": [KEY_D, KEY_F, KEY_J, KEY_K, KEY_SPACE, KEY_ENTER], "auto": false}
 var song_offsets := {}
 var practice := 0
+var held := {}               # réglages mis de côté pendant un essai depuis l'éditeur
 var scores := {}
 var songs: Array = []
 var last_song := 0
@@ -52,7 +53,7 @@ func _ready() -> void:
 				elif k == "mods" and d.opt[k] is Array:
 					opt.mods = d.opt[k].filter(func(x): return x != "AT")
 				elif opt.has(k) and not opt[k] is Array:
-					opt[k] = bool(d.opt[k]) if opt[k] is bool else int(d.opt[k])
+					opt[k] = str(d.opt[k]) if opt[k] is String else (bool(d.opt[k]) if opt[k] is bool else int(d.opt[k]))
 			if not d.get("opt", {}).has("pitch_v"):
 				opt.pitch = PITCH_LINKED     # anciens réglages : le pitch suit désormais la vitesse
 			song_offsets = d.get("song_offsets", {})
@@ -265,11 +266,23 @@ func _font(w: int) -> Font:
 func save() -> void:
 	var f := FileAccess.open(SAVE, FileAccess.WRITE)
 	if f:
-		f.store_string(JSON.stringify({"opt": opt, "scores": scores, "song_offsets": song_offsets, "last": [songs[last_song].id, last_diff]}))
+		var o := opt.duplicate()
+		o.merge(held, true)
+		f.store_string(JSON.stringify({"opt": o, "scores": scores, "song_offsets": song_offsets, "last": [songs[last_song].id, last_diff]}))
 
-## Record d'un ancien calcul. Le barème 3 ne change que la Lune, donc les morceaux d'origine.
-func outdated(song: int, b: Dictionary) -> bool:
+## Pistes séparées d'un morceau d'origine, ou de sa copie ; vide pour une musique seule.
+static func stems_of(s: Dictionary) -> String:
+	return s.id if s.kind == "original" else s.get("base", "")
+
+## Record d'un ancien calcul, ou d'une carte modifiée depuis. Le barème 3 ne change que la Lune, donc les morceaux d'origine.
+func outdated(song: int, b: Dictionary, diff: int) -> bool:
+	if songs[song].kind == "perso":
+		return b.get("h", "") != print_of(song, diff)
 	return int(b.get("v", 1)) < (BAREME if songs[song].kind == "original" else 2)
+
+## Empreinte des notes d'une difficulté, pour les niveaux modifiables.
+func print_of(song: int, diff: int) -> String:
+	return songs[song].get("empreintes", {}).get(songs[song].order[diff], "")
 
 func best(song: int, diff: int) -> Dictionary:
 	return scores.get(songs[song].id + "/" + songs[song].order[diff], {})
@@ -277,10 +290,12 @@ func best(song: int, diff: int) -> Dictionary:
 func submit(song: int, diff: int, r: Dictionary) -> bool:
 	var b := best(song, diff)
 	# un record de l'ancien barème est gardé à part : il ne se compare plus
-	var old: bool = not b.is_empty() and outdated(song, b)
+	var old: bool = not b.is_empty() and outdated(song, b, diff)
 	if b.is_empty() or old or r.score > b.score:
 		var keep = b if old else b.get("ancien")
 		scores[songs[song].id + "/" + songs[song].order[diff]] = {"score": r.score, "rank": r.rank, "acc": r.acc, "combo": r.combo, "mods": r.mods, "v": BAREME}
+		if songs[song].kind == "perso":
+			scores[songs[song].id + "/" + songs[song].order[diff]].h = print_of(song, diff)
 		if keep != null:
 			scores[songs[song].id + "/" + songs[song].order[diff]].ancien = keep
 		save()

@@ -23,6 +23,7 @@ var _sin := PackedFloat32Array()
 var _rev := PackedInt32Array()
 var _out: Array = []
 var _m := Mutex.new()
+var quit := false     # on n'a plus besoin du résultat : s'arrêter vite
 
 func run(stream: AudioStream) -> void:
 	length = stream.get_length()
@@ -31,7 +32,7 @@ func run(stream: AudioStream) -> void:
 	var total := int(minf(length, 1200.0) * rate)
 	var pb := stream.instantiate_playback()
 	pb.start(0.0)
-	while _x.size() < total:
+	while _x.size() < total and not quit:
 		var b: PackedVector2Array = pb.mix_audio(2.0, mini(32768, total - _x.size()))
 		if b.is_empty():
 			break
@@ -49,6 +50,8 @@ func run(stream: AudioStream) -> void:
 	if jobs > 0:
 		var g := WorkerThreadPool.add_group_task(_spectra.bind(chunk), jobs)
 		WorkerThreadPool.wait_for_group_task_completion(g)
+	if quit:
+		return
 	for a in [low, mid, high, energy, body, centro]:
 		a.resize(frames)
 	var k := 0
@@ -63,6 +66,25 @@ func run(stream: AudioStream) -> void:
 			k += 1
 	_out.clear()
 	_x.clear()
+
+const KEPT := ["rate", "dt", "frames", "length", "low", "mid", "high", "energy", "body", "centro"]
+## Garde les mesures à côté du niveau : les refaire prend plusieurs secondes.
+func keep(p: String) -> void:
+	var f := FileAccess.open(p, FileAccess.WRITE)
+	if f:
+		f.store_var([1] + KEPT.map(func(k): return get(k)))
+
+func recall(p: String) -> bool:
+	var f := FileAccess.open(p, FileAccess.READ)
+	var v = f.get_var() if f and f.get_length() > 8 and f.get_length() < 30000000 else null
+	if not v is Array or v.size() != KEPT.size() + 1 or not v[0] is int or v[0] != 1:
+		return false
+	for i in KEPT.size():
+		if typeof(v[i + 1]) != typeof(get(KEPT[i])) or (i > 3 and v[i + 1].size() != v[3]):
+			return false
+	for i in KEPT.size():
+		set(KEPT[i], v[i + 1])
+	return frames > 0
 
 func _tables() -> void:
 	_win.resize(N)
@@ -79,6 +101,8 @@ func _tables() -> void:
 
 ## Spectres d'un bloc d'images : deux images réelles par transformée complexe.
 func _spectra(job: int, chunk: int) -> void:
+	if quit:
+		return
 	var a := job * chunk
 	var b := mini(frames, a + chunk)
 	var res := []
@@ -226,9 +250,12 @@ func _scan(from: float, to: float, step: float, prior: bool) -> float:
 
 func find_tempo() -> void:
 	var v := novelty()
-	_tv = v
+	# au-delà de quatre minutes, un extrait suffit pour dégrossir ; le tempo fin se cherche sur tout le morceau
+	var part := int(180.0 / dt)
+	_tv = v.slice((frames - part) / 2, (frames + part) / 2) if length > 240.0 and frames > part else v
 	var res := clampf(20.0 / maxf(length, 20.0), 0.12, 0.5)
 	bpm = _scan(72.0, 200.0, res, true)
+	_tv = v
 	bpm = _scan(bpm - res, bpm + res, res / 20.0, false)
 	if absf(bpm - roundf(bpm)) < 0.06:
 		bpm = roundf(bpm)
@@ -476,7 +503,7 @@ func chart(on: Array, secs: Array, gates: Array, gap: float, level: float, doubl
 	return out
 
 ## Morceau complet à partir de l'audio seul.
-func auto_song() -> Dictionary:
+func auto_song(empty := false) -> Dictionary:
 	find_tempo()
 	var spb := 60.0 / bpm
 	var beats := []
@@ -492,6 +519,8 @@ func auto_song() -> Dictionary:
 		if g - prev > 13.0 and secs[i].t < length - 12.0 and g > 6.0:
 			gates.append(snappedf(g, 0.0001))
 			prev = g
+	if empty:
+		return {"bpm": bpm, "beats": beats, "sections": secs, "gates": gates, "order": [], "charts": {}}
 	var on := onsets()
 	return {"bpm": bpm, "beats": beats, "sections": secs, "gates": gates, "order": ["facile", "normal", "difficile"], "charts": {
 		"facile": {"soleil": chart(on, secs, gates, 0.42, 3.4, 0, true), "lune": chart(on, secs, gates, 0.32, 2.8, 0, true)},
